@@ -3,7 +3,7 @@ import {
   Length,
   Matches,
   IsOptional,
-  IsEnum,
+  IsIn,
   IsInt,
   Min,
   Max,
@@ -20,7 +20,7 @@ export class CreateApiKeyDto {
   name!: string;
 
   @IsOptional()
-  @IsEnum(Role)
+  @IsIn([Role.USER, Role.VIEWER, Role.STREAMER, Role.ADMIN])
   role?: Role;
 
   @IsOptional()

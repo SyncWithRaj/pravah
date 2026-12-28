@@ -12,7 +12,7 @@ import { ROLES_KEY } from '../decorators/roles.decorator';
 const ROLE_HIERARCHY: Record<Role, Role[]> = {
   [Role.ADMIN]: [Role.ADMIN, Role.STREAMER, Role.VIEWER, Role.USER],
   [Role.STREAMER]: [Role.STREAMER, Role.VIEWER, Role.USER],
-  [Role.VIEWER]: [Role.VIEWER, Role.USER],
+  [Role.VIEWER]: [Role.VIEWER],
   [Role.USER]: [Role.USER],
   [Role.INTERNAL]: [Role.INTERNAL, Role.STREAMER, Role.VIEWER, Role.USER],
 };

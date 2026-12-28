@@ -45,6 +45,8 @@ export class MetadataController {
   }
 
   @Delete('files/:fileId')
+  @UseGuards(RolesGuard)
+  @Roles(Role.USER, Role.STREAMER, Role.ADMIN)
   async deleteFile(
     @CurrentUser() user: Omit<User, 'passwordHash'>,
     @Param('fileId') fileId: string,

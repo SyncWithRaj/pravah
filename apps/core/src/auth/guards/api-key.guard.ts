@@ -50,7 +50,7 @@ export class ApiKeyGuard implements CanActivate {
       throw new UnauthorizedException('API key has been revoked');
     }
 
-    if (apiKeyRecord.expiresAt && apiKeyRecord.expiresAt < new Date()) {
+    if (apiKeyRecord.expiresAt && apiKeyRecord.expiresAt <= new Date()) {
       throw new UnauthorizedException('API key has expired');
     }
 
@@ -65,11 +65,14 @@ export class ApiKeyGuard implements CanActivate {
       });
 
     // Populate user and apiKey metadata on request
-    const effectiveRole = apiKeyRecord.user?.role
-      ? apiKeyRecord.user.role === Role.ADMIN
-        ? apiKeyRecord.role
-        : apiKeyRecord.user.role
-      : apiKeyRecord.role;
+    const ownerRole = apiKeyRecord.user?.role;
+    if (
+      apiKeyRecord.role === Role.INTERNAL ||
+      (ownerRole && ownerRole !== Role.ADMIN && ownerRole !== apiKeyRecord.role)
+    ) {
+      throw new UnauthorizedException('Reissue key after account role change');
+    }
+    const effectiveRole = apiKeyRecord.role;
 
     request.user = {
       id: apiKeyRecord.userId || apiKeyRecord.id,

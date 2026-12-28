@@ -21,6 +21,8 @@ export class ApiKeyController {
   constructor(private readonly apiKeyService: ApiKeyService) {}
 
   @Post()
+  @UseGuards(RolesGuard)
+  @Roles(Role.USER, Role.STREAMER, Role.ADMIN)
   async createApiKey(
     @Req() req: Request & { user: { id: string; role: Role } },
     @Body() dto: CreateApiKeyDto,
@@ -38,6 +40,8 @@ export class ApiKeyController {
   }
 
   @Delete(':id')
+  @UseGuards(RolesGuard)
+  @Roles(Role.USER, Role.STREAMER, Role.ADMIN)
   async revokeApiKey(
     @Req() req: Request & { user: { id: string; role: Role } },
     @Param('id') id: string,

@@ -84,6 +84,12 @@ describe('RolesGuard', () => {
     expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
   });
 
+  it('keeps VIEWER out of USER write actions', () => {
+    jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue([Role.USER]);
+    const context = createMockContext({ id: 'u3', role: Role.VIEWER });
+    expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+  });
+
   it('should allow INTERNAL to access INTERNAL routes', () => {
     jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue([Role.INTERNAL]);
     const context = createMockContext({ id: 'edge-1', role: Role.INTERNAL });

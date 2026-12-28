@@ -41,7 +41,7 @@ export class HealthCheckController {
 
   @Get('nodes')
   @UseGuards(UnifiedAuthGuard, RolesGuard)
-  @Roles(Role.ADMIN, Role.STREAMER, Role.USER)
+  @Roles(Role.ADMIN, Role.STREAMER, Role.USER, Role.VIEWER)
   getAllNodes() {
     const nodes = this.healthCheckService.getAllNodes();
     return {
@@ -55,7 +55,7 @@ export class HealthCheckController {
 
   @Get('nodes/healthy')
   @UseGuards(UnifiedAuthGuard, RolesGuard)
-  @Roles(Role.ADMIN, Role.STREAMER, Role.USER)
+  @Roles(Role.ADMIN, Role.STREAMER, Role.USER, Role.VIEWER)
   getHealthyNodes() {
     return this.healthCheckService.getHealthyNodes();
   }
