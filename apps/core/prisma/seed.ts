@@ -6,7 +6,10 @@ import * as path from 'path';
 let dbUrl = process.env.DATABASE_URL;
 if (!dbUrl) {
   try {
-    const envContent = fs.readFileSync(path.resolve(__dirname, '../../../.env'), 'utf-8');
+    const envContent = fs.readFileSync(
+      path.resolve(__dirname, '../../../.env'),
+      'utf-8',
+    );
     const match = envContent.match(/^DATABASE_URL=["']?([^"'\r\n]+)["']?/m);
     if (match) dbUrl = match[1];
   } catch {}
@@ -16,21 +19,11 @@ const adapter = new PrismaPg({ connectionString: dbUrl });
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
-  console.log('🧹 Performing Clean Slate Database Reset...');
-  try {
-    await prisma.replicationStatus.deleteMany({});
-    await prisma.videoTranscode.deleteMany({});
-    await prisma.fileChunk.deleteMany({});
-    await prisma.fileVersion.deleteMany({});
-    await prisma.file.deleteMany({});
-    console.log('✅ All old files, versions, chunks, transcodes, and replication records cleared!');
-  } catch (e) {
-    console.warn('Note during clean wipe:', e);
+  if (process.env.NODE_ENV !== 'development') {
+    throw new Error(
+      'Demo accounts and localhost edges require NODE_ENV=development',
+    );
   }
-
-  console.log('Seeding Phase 5A Edge Nodes...');
-
-  await prisma.edgeNode.deleteMany();
 
   const nodes = [
     {
@@ -63,10 +56,12 @@ async function main() {
   ];
 
   for (const node of nodes) {
-    await prisma.edgeNode.create({
-      data: node,
+    await prisma.edgeNode.upsert({
+      where: { id: node.id },
+      update: {},
+      create: node,
     });
-    console.log(`Created edge node: ${node.name} (${node.id})`);
+    console.log(`Ensured edge node: ${node.name} (${node.id})`);
   }
 
   console.log('Seeding Default RBAC Users...');
@@ -96,7 +91,7 @@ async function main() {
   for (const u of defaultUsers) {
     await prisma.user.upsert({
       where: { email: u.email },
-      update: { role: u.role },
+      update: {},
       create: u,
     });
     console.log(`Seeded user: ${u.email} [${u.role}]`);
