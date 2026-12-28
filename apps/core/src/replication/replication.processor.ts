@@ -101,7 +101,7 @@ export class ReplicationProcessor extends WorkerHost {
         contentType: version.file.mimeType,
         size: fullBuffer.length,
         checksum: version.checksum,
-        etag: `"${version.checksum}"`,
+        etag: `"${version.id}"`,
         cacheControl: 'public, max-age=31536000, immutable',
         contentEncoding: version.isCompressed ? 'gzip' : undefined,
       };

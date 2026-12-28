@@ -129,9 +129,15 @@ describe('DownloadService', () => {
       );
       prisma.fileVersion.findUnique.mockResolvedValue(versionRecord());
       minio.getObjectStream.mockResolvedValue(Readable.from([]));
-      const result = await service.downloadSpecificVersion('user-1', 'file-1', 1);
+      const result = await service.downloadSpecificVersion(
+        'user-1',
+        'file-1',
+        1,
+      );
       result.stream?.resume();
-      expect(cache.acquireStampedeLock).toHaveBeenCalledTimes(delta <= 0 ? 1 : 0);
+      expect(cache.acquireStampedeLock).toHaveBeenCalledTimes(
+        delta <= 0 ? 1 : 0,
+      );
     },
   );
 
@@ -398,7 +404,7 @@ describe('DownloadService', () => {
 
       expect(result.stream).toBeInstanceOf(Readable);
       expect(result.fileName).toBe('video.mp4');
-      expect(result.etag).toBe('"etag-origin"');
+      expect(result.etag).toBe('"version-1"');
       expect(result.cacheStatus).toBe('MISS');
       expect(cache.acquireStampedeLock).not.toHaveBeenCalled();
       expect(cache.emitCacheMiss).toHaveBeenCalledWith(

@@ -75,6 +75,7 @@ export class PlacementService {
       fileId: file.id,
       version: fileVersion.versionNumber,
       storagePath: fileVersion.storagePath,
+      isCompressed: fileVersion.isCompressed,
       mimeType: file.mimeType,
       size: fileVersion.size.toString(),
       ownerId: file.ownerId,

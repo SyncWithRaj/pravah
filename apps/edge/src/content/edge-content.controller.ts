@@ -40,6 +40,7 @@ interface PlacementResponse {
   version: number;
   storagePath: string;
   mimeType: string;
+  isCompressed?: boolean;
   size: string;
   ownerId: string;
   checksum: string;
@@ -480,6 +481,9 @@ export class EdgeContentController {
       if (retryBuffer) {
         this.logger.log(`[Stampede] Resolved from cache after wait for ${fileId} v${version}`);
         this.metricsService.cacheHitsTotal.inc();
+        const meta = await this.edgeCacheService.getMetadata(fileId, versionStr);
+        if (meta?.contentEncoding) this.setHeader(res, 'Content-Encoding', meta.contentEncoding);
+        if (meta?.contentType) this.setHeader(res, 'Content-Type', meta.contentType);
         this.setHeader(res, 'X-Cache', 'HIT');
         const part = this.responsePart(req, res, retryBuffer);
         if (part) return this.sendResponse(res, part.status, part.body);
@@ -565,6 +569,7 @@ export class EdgeContentController {
                 timestamp: new Date().toISOString(),
               });
 
+              if (metadata.contentEncoding) this.setHeader(res, 'Content-Encoding', metadata.contentEncoding);
               this.setHeader(res, 'Content-Type', metadata.contentType);
               this.setHeader(res, 'X-Cache', 'PEER_HIT');
               return this.sendResponse(res, part.status, part.body);
@@ -584,9 +589,10 @@ export class EdgeContentController {
       }
 
       // 6. Origin MinIO Fallback
-      const storagePath = await this.resolveStoragePath(placement, fileId, version);
+      const origin = placement ?? await this.originMetadata(fileId, version);
+      const storagePath = origin?.storagePath;
 
-      if (!storagePath) {
+      if (!origin || !storagePath) {
         this.logger.error(`[Origin Fallback] No storage path for ${fileId} v${version}`);
         return this.sendResponse(res, HttpStatus.NOT_FOUND, 'File not found');
       }
@@ -605,9 +611,7 @@ export class EdgeContentController {
       const fullBuffer = Buffer.concat(chunks);
 
       if (fullBuffer.length <= 100 * 1024 * 1024) {
-        const metadata = placement
-          ? this.buildCacheMetadata(placement)
-          : this.buildFallbackMetadata();
+        const metadata = this.buildCacheMetadata(origin);
         await this.edgeCacheService.cacheFile(fileId, versionStr, metadata, fullBuffer);
         this.logger.log(`[Origin Fallback] Cached ${fileId} v${version} locally (${fullBuffer.length} bytes)`);
       }
@@ -631,7 +635,8 @@ export class EdgeContentController {
         timestamp: new Date().toISOString(),
       });
 
-      if (placement) this.setHeader(res, 'Content-Type', placement.mimeType);
+      if (origin.isCompressed) this.setHeader(res, 'Content-Encoding', 'gzip');
+      if (origin.mimeType) this.setHeader(res, 'Content-Type', origin.mimeType);
       this.setHeader(res, 'X-Cache', 'MISS');
       return this.sendResponse(res, part.status, part.body);
     } catch (error: any) {
@@ -692,16 +697,7 @@ export class EdgeContentController {
   
 
   
-  private async resolveStoragePath(
-    placement: PlacementResponse | null,
-    fileId: string,
-    version: number,
-  ): Promise<string | null> {
-    if (placement?.storagePath) {
-      return placement.storagePath;
-    }
-
-    
+  private async originMetadata(fileId: string, version: number): Promise<PlacementResponse | null> {
     try {
       const metaPath = `/api/v1/internal/metadata/files/${fileId}/versions/${version}`;
       const response = await firstValueFrom(
@@ -710,7 +706,7 @@ export class EdgeContentController {
           { headers: this.getInternalAuthHeaders('GET', metaPath) },
         ),
       );
-      return response.data.storagePath;
+      return response.data;
     } catch {
       return null;
     }
@@ -721,21 +717,10 @@ export class EdgeContentController {
     return {
       ownerId: placement.ownerId,
       contentType: placement.mimeType,
+      contentEncoding: placement.isCompressed ? 'gzip' : undefined,
       size: parseInt(placement.size, 10),
       checksum: placement.checksum,
       etag: `"${placement.checksum}"`,
-      cacheControl: 'public, max-age=31536000, immutable',
-    };
-  }
-
-  
-  private buildFallbackMetadata(): CacheMetadata {
-    return {
-      ownerId: 'unknown',
-      contentType: 'application/octet-stream',
-      size: 0,
-      checksum: '',
-      etag: '""',
       cacheControl: 'public, max-age=31536000, immutable',
     };
   }
@@ -747,19 +732,16 @@ export class EdgeContentController {
     res: FastifyReply,
   ): Promise<void> {
     try {
-      const response = await firstValueFrom(
-        this.httpService.get(
-          `${this.coreApiUrl}/api/v1/internal/metadata/files/${fileId}/versions/${version}`,
-        ),
-      );
-      const storagePath = response.data.storagePath;
+      const origin = await this.originMetadata(fileId, version);
+      const storagePath = origin?.storagePath;
       if (!storagePath) {
         this.sendResponse(res, HttpStatus.NOT_FOUND, 'File not found');
         return;
       }
       const stream = await this.minioService.getObjectStream(storagePath);
-      const rawRes = (res as any).raw || res;
-      stream.pipe(rawRes);
+      if (origin?.isCompressed) this.setHeader(res, 'Content-Encoding', 'gzip');
+      if (origin?.mimeType) this.setHeader(res, 'Content-Type', origin.mimeType);
+      return this.sendResponse(res, HttpStatus.OK, stream);
     } catch {
       const headersSent = res.sent || (res as any).headersSent || (res as any).raw?.headersSent;
       if (!headersSent) {

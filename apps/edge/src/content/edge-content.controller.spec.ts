@@ -365,6 +365,16 @@ describe('EdgeContentController', () => {
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
+  it('preserves gzip on an origin miss and the cached copy', async () => {
+    const q = signedQuery();
+    http.get.mockReturnValue(of({ data: placement({ isCompressed: true, mimeType: 'text/plain' }) }));
+    const res = makeReply();
+    await controller.getEdgeContent('file-1', 1, q.exp, q.sig, undefined, makeRequest(), res as unknown as FastifyReply);
+    expect(res.header).toHaveBeenCalledWith('Content-Encoding', 'gzip');
+    expect(cache.cacheFile).toHaveBeenCalledWith('file-1', '1',
+      expect.objectContaining({ contentEncoding: 'gzip' }), expect.any(Buffer));
+  });
+
   it('falls back to origin storage when no peers are available', async () => {
     const query = signedQuery();
     cache.getBinary.mockResolvedValue(null);

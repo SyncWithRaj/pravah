@@ -119,23 +119,16 @@ describe('Edge ReplicationProcessor', () => {
     );
   });
 
-  it('falls back to safe metadata when the core lookup fails', async () => {
-    http.get.mockImplementation(() => {
-      throw new Error('core down');
-    });
+  it('retries unavailable metadata instead of writing unknown bytes into v1', async () => {
+    http.get.mockImplementation(() => { throw new Error('core down'); });
+    await expect(processor.process(makeJob())).rejects.toThrow('core down');
+    expect(cache.cacheFile).not.toHaveBeenCalled();
+  });
 
-    await processor.process(makeJob());
-
-    expect(cache.cacheFile).toHaveBeenCalledWith(
-      'file-1',
-      '1',
-      expect.objectContaining({
-        ownerId: 'unknown',
-        contentType: 'application/octet-stream',
-        checksum: '',
-      }),
-      Buffer.from('hello world'),
-    );
+  it('does not cache an obsolete job under the latest version', async () => {
+    http.get.mockReturnValue(of({data: {...metadata, currentVersion: {id:'new-version',versionNumber:3}}}));
+    await expect(processor.process(makeJob())).rejects.toThrow('obsolete version');
+    expect(cache.cacheFile).not.toHaveBeenCalled();
   });
 
   it('skips caching files above the 20 MB RAM limit', async () => {

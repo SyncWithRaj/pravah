@@ -140,7 +140,7 @@ describe('ReplicationProcessor', () => {
         contentType: 'video/mp4',
         size: 11,
         checksum: 'checksum-2',
-        etag: '"checksum-2"',
+        etag: '"version-2"',
         cacheControl: 'public, max-age=31536000, immutable',
         contentEncoding: undefined,
       },

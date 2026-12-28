@@ -56,7 +56,6 @@ export class ReplicationProcessor extends WorkerHost {
       let metadataResponse;
       const coreApiUrl = process.env.CORE_API_URL || 'http://localhost:3000';
       try {
-        const timestamp = Date.now();
         const metaPath = `/api/v1/internal/metadata/files/${fileId}`;
         const serviceSecret = process.env.INTERNAL_SERVICE_SECRET || '';
         const headers = signServiceRequest(
@@ -75,9 +74,15 @@ export class ReplicationProcessor extends WorkerHost {
         metadataResponse = response.data;
       } catch (error: any) {
         this.logger.error(`Failed to fetch metadata for replication: ${error.message}`);
+        throw error;
       }
 
       
+      const current = metadataResponse?.currentVersion;
+      if (!current?.versionNumber) throw new Error('Missing version metadata');
+      if (current.id && current.id !== versionId && String(current.versionNumber) !== versionId) {
+        throw new Error('Replication job refers to an obsolete version');
+      }
       const stream = await this.minioService.getObjectStream(storagePath);
       const chunks: Buffer[] = [];
 
@@ -103,6 +108,7 @@ export class ReplicationProcessor extends WorkerHost {
       
       const metadata: CacheMetadata = {
         ownerId: metadataResponse?.ownerId || 'unknown',
+        contentEncoding: metadataResponse?.currentVersion?.isCompressed ? 'gzip' : undefined,
         contentType: metadataResponse?.mimeType || 'application/octet-stream',
         size: fullBuffer.length,
         checksum: metadataResponse?.currentVersion?.checksum || '',

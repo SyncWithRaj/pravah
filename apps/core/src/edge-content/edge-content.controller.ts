@@ -333,7 +333,8 @@ export class EdgeContentController {
               contentType: file.mimeType,
               size: Number(fileVersion.size),
               checksum: fileVersion.checksum,
-              etag: `"${fileVersion.checksum}"`,
+              etag: `"${fileVersion.id}"`,
+              contentEncoding: fileVersion.isCompressed ? 'gzip' : undefined,
               cacheControl: 'public, max-age=31536000',
             };
             void (async () => {

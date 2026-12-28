@@ -233,11 +233,8 @@ export class DownloadService {
         contentType: versionRec.file.mimeType || minioMeta.contentType,
         size: Number(versionRec.size),
         checksum: versionRec.checksum,
-        etag: minioMeta.etag
-          ? minioMeta.etag.startsWith('"')
-            ? minioMeta.etag
-            : `"${minioMeta.etag}"`
-          : `"${versionRec.checksum}"`,
+        // Replication and origin fills must use the same immutable validator.
+        etag: `"${versionRec.id}"`,
         cacheControl: 'public, max-age=86400',
         contentEncoding: versionRec.isCompressed ? 'gzip' : undefined,
       };
