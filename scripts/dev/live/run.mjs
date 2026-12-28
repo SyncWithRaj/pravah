@@ -114,11 +114,18 @@ async function media(files) {
         const result = await api.json('/admin/cache/purge', {
           body: { fileId: file.id },
         });
-        check(result.success === true, 'purge declined');
+        check(result.allEdgesConfirmed === true, 'unconfirmed eviction');
       });
     }
     for (let i = 1; i <= 2; i++)
-      await test('Image delivery ' + i, () => edge(ctx, file, ctx.region));
+      await test('Image delivery ' + i, async () => {
+        const result = await edge(ctx, file, ctx.region);
+        if (ctx.admin)
+          check(
+            result.cache === (i === 1 ? 'MISS' : 'HIT'),
+            'unexpected cache state after purge',
+          );
+      });
   }
   if (ctx.admin)
     await test('Replication failures and dead letters (read only)', () =>
@@ -183,6 +190,15 @@ async function runChecks() {
         rotated.refresh_token !== session.refresh_token,
       'rotation did not return a new refresh token',
     );
+    for (const refresh_token of [
+      session.refresh_token,
+      rotated.refresh_token,
+    ]) {
+      await api.expect('/auth/refresh', 401, {
+        body: { refresh_token },
+        anonymous: true,
+      });
+    }
     const previous = api.token;
     api.token = rotated.access_token;
     try {

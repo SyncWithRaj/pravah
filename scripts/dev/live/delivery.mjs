@@ -241,10 +241,12 @@ export async function streaming(ctx, file) {
     variants.length === transcodes.length,
     'master count differs from completed jobs',
   );
+  const probe = [masterUrl];
   for (const variant of variants) {
     const child = signedEdge(variant, file, masterUrl);
     const segments = await playlist(child);
     const first = signedEdge(segments[0], file, child);
+    if (probe.length === 1) probe.push(child, first);
     const res = await send(first);
     const transport = new Uint8Array(await res.arrayBuffer());
     check(
@@ -261,5 +263,34 @@ export async function streaming(ctx, file) {
         ' bytes · ' +
         cache(res),
     );
+  }
+  if (ctx.admin) {
+    const read = async (url, expected, throughProxy = false) => {
+      const target = new URL(url);
+      if (throughProxy) target.port = '8000';
+      const res = await send(target);
+      await res.arrayBuffer();
+      if (throughProxy)
+        check(
+          res.headers.get('x-proxy-cache') === 'BYPASS',
+          'signed HLS must reach Edge on every request',
+        );
+      check(
+        cache(res) === expected,
+        'HLS ' + url.pathname.split('.').pop() + ' expected ' + expected,
+      );
+    };
+    const mumbai = masterUrl.port === '3001';
+    for (const url of probe) {
+      await read(url, 'HIT');
+      if (mumbai) await read(url, 'HIT', true);
+    }
+    const result = await ctx.api.json('/admin/cache/purge', {
+      body: { fileId: file.id },
+    });
+    check(result.allEdgesConfirmed, 'HLS purge unconfirmed');
+    for (const url of probe) await read(url, 'MISS', mumbai);
+    if (mumbai) ctx.info('Signed HLS revalidated through Nginx');
+    ctx.info('Master, variant and segment evicted');
   }
 }

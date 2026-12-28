@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 mode=${1:-media}
-if ! curl --max-time 5 -fsS http://127.0.0.1:3000/api/v1/health >/dev/null; then
+if ! curl --retry 20 --retry-all-errors --retry-delay 2 --max-time 5 -fs http://127.0.0.1:3000/api/v1/health >/dev/null; then
   echo "Core API unavailable on port 3000. Check docker compose ps and docker compose logs --tail 30 core-app." >&2
   exit 1
 fi

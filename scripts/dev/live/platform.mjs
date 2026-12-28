@@ -1,4 +1,4 @@
-import { check, core, origin, send } from './client.mjs';
+import { check, core, origin, poll, send } from './client.mjs';
 export async function services(ctx) {
   const { test, info } = ctx;
   await test('Dashboard and SPA refresh', async () => {
@@ -19,9 +19,39 @@ export async function services(ctx) {
     ['Jaeger', '16686/'],
   ])
     await test(name + ' HTTP', async () => {
+      if (name === 'Loki') {
+        await poll(
+          async () => {
+            const ready = await send(
+              'http://127.0.0.1:' + url,
+              {},
+              [200, 503],
+              5000,
+            );
+            await ready.body?.cancel();
+            return ready.status;
+          },
+          (status) => status === 200,
+          45,
+        );
+        return;
+      }
       const res = await send('http://127.0.0.1:' + url, {}, [200], 5000);
       await res.body?.cancel();
     });
+  await test('Loki · recent Core and Edge logs', async () => {
+    for (const app of ['pravah-core', 'pravah-edge']) {
+      const query = new URL('http://127.0.0.1:3100/loki/api/v1/query_range');
+      query.searchParams.set('query', '{app="' + app + '"}');
+      query.searchParams.set('since', '10m');
+      query.searchParams.set('limit', '1');
+      await poll(
+        async () => (await (await send(query)).json()).data.result,
+        (rows) => rows.some((row) => row.values.length),
+        30,
+      );
+    }
+  });
   for (const port of [3001, 4001, 5001])
     await test('Edge ' + port + ' liveness', async () => {
       const res = await send(
@@ -84,6 +114,7 @@ export async function keys(ctx) {
         );
         const key = issued.apiKey;
         try {
+          check(Date.parse(issued.expiresAt) > Date.now(), 'missing expiry');
           check(key && issued.role === role, 'missing key or incorrect role');
           const active = await api.json('/auth/api-keys');
           check(
