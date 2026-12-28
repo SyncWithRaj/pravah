@@ -9,7 +9,7 @@ help:
 	@echo "Local Development:"
 	@echo "  make start        - One-shot bootstrap: deps, env, docker, migrations, seed & health check"
 	@echo "  make dev          - Start all local containers (Core, Edge, PLG Observability)"
-	@echo "  make dev-community - Start the stack with a separate local Kafka event log"
+	@echo "  make dev-community - Persist the local Community broker choice and start the stack"
 	@echo "  make stop         - Stop all running containers"
 	@echo "  make restart      - Restart all running containers"
 	@echo "  make ui           - Launch Pravah dashboard (http://localhost:8080)"
@@ -43,7 +43,8 @@ dev:
 	docker compose up -d --build
 
 dev-community:
-	REDPANDA_DATA_VOLUME=pravah_redpanda_community docker compose up -d --pull never
+	bash scripts/dev/select-community-broker.sh
+	docker compose up -d --pull never
 
 stop:
 	docker compose down

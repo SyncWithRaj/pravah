@@ -27,12 +27,24 @@ docker compose ps -a
 docker compose logs --tail 40 redpanda kafka-init
 ```
 
-This starts the full stack using a separate persistent Kafka volume,
-`pravah_redpanda_community`. It starts with empty topics and offsets.
-Postgres, Redis and MinIO are shared with the original stack. The original
-Kafka volume remains intact. Use the same target on subsequent starts.
-To rebuild code against the test broker, use
-`REDPANDA_DATA_VOLUME=pravah_redpanda_community make dev`.
+This opt-in saves `REDPANDA_DATA_VOLUME=pravah_redpanda_community` in the
+local `.env`. The first switch to an empty volume starts with fresh topics
+and offsets. Subsequent `docker compose up -d`, `make dev` and `make start`
+reuse the selected broker. PostgreSQL, Redis and MinIO stay on their
+existing volumes. The original Kafka volume remains intact.
+
+Check the selected volume without displaying credentials.
+
+```bash
+docker compose config --environment | grep '^REDPANDA_DATA_VOLUME='
+docker inspect pravah-redpanda --format '{{range .Mounts}}{{println .Name}}{{end}}'
+```
+
+If the two names differ, check for an exported shell override. The helper
+preserves explicit custom volume settings. To switch back after recovering
+the original broker, remove the Community override from `.env` and recreate
+the broker and its clients with `docker compose up -d`. Use a separate
+environment file for isolated projects so they do not share this volume.
 
 If you need the original Kafka history, first back up the original volume.
 Follow the [Redpanda upgrade recovery procedure](https://docs.redpanda.com/streaming/current/upgrade/rolling-upgrade/).
