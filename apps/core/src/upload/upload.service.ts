@@ -1,3 +1,4 @@
+import { EdgePurgeService } from '../common/cache-manager/edge-purge.service';
 import {
   Injectable,
   NotFoundException,
@@ -25,6 +26,7 @@ export class UploadService {
     private readonly configService: ConfigService,
     private readonly cacheManagerService: CacheManagerService,
     private readonly transcodingService: TranscodingService,
+    private readonly edges: EdgePurgeService,
   ) {}
 
   async initUpload(userId: string, dto: InitUploadDto) {
@@ -383,6 +385,7 @@ export class UploadService {
 
       if (nextVersionNumber > 1) {
         this.kafkaService.emitCacheInvalidate(updatedFile.id);
+        await this.edges.purge(updatedFile.id);
       }
 
       // Queue video transcoding if the file is a video type

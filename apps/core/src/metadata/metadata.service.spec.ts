@@ -1,3 +1,4 @@
+import { EdgePurgeService } from '../common/cache-manager/edge-purge.service';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { KafkaService } from '../common/kafka/kafka.service';
 import { MinioService } from '../common/minio/minio.service';
@@ -17,6 +18,7 @@ type PrismaMock = {
 };
 
 type MinioMock = {
+  deleteHls: jest.Mock;
   deleteObjects: jest.Mock;
 };
 
@@ -25,6 +27,7 @@ type KafkaMock = {
 };
 
 describe('MetadataService', () => {
+  const purge = jest.fn();
   let service: MetadataService;
   let prisma: PrismaMock;
   let minio: MinioMock;
@@ -40,13 +43,17 @@ describe('MetadataService', () => {
       },
       fileVersion: { findFirst: jest.fn() },
     };
-    minio = { deleteObjects: jest.fn().mockResolvedValue(undefined) };
+    minio = {
+      deleteHls: jest.fn(),
+      deleteObjects: jest.fn().mockResolvedValue(undefined),
+    };
     kafka = { emitCacheInvalidate: jest.fn() };
 
     service = new MetadataService(
       prisma as unknown as PrismaService,
       minio as unknown as MinioService,
       kafka as unknown as KafkaService,
+      { purge } as unknown as EdgePurgeService,
     );
   });
 
@@ -219,6 +226,7 @@ describe('MetadataService', () => {
 
       const result = await service.remove('user-1', 'file-1');
 
+      expect(minio.deleteHls).toHaveBeenCalledWith('user-1', 'file-1');
       expect(minio.deleteObjects).toHaveBeenCalledWith([
         'files/file-1/v2/current.txt',
         'files/file-1/v2/current.txt',
@@ -229,6 +237,7 @@ describe('MetadataService', () => {
         where: { id: 'file-1' },
       });
       expect(kafka.emitCacheInvalidate).toHaveBeenCalledWith('file-1');
+      expect(purge).toHaveBeenCalledWith('file-1');
       expect(result).toEqual({
         success: true,
         message: 'File deleted completely and cache invalidated',

@@ -298,4 +298,28 @@ describe('MinioService', () => {
       contentRange: '',
     });
   });
+
+  it('cleans only this file’s HLS keys and follows continuation tokens', async () => {
+    s3Client.send
+      .mockResolvedValueOnce({
+        Contents: [{ Key: 'hls/a/b/one.ts' }, { Key: 'hls/a/b2/other.ts' }],
+        NextContinuationToken: 'next',
+      })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ Contents: [{ Key: 'hls/a/b/master.m3u8' }] })
+      .mockResolvedValueOnce({});
+    await service.deleteHls('a', 'b');
+    expect(s3Client.send.mock.calls[1][0]).toMatchObject({
+      input: { Delete: { Objects: [{ Key: 'hls/a/b/one.ts' }] } },
+    });
+    expect(s3Client.send.mock.calls[2][0]).toMatchObject({
+      input: { Prefix: 'hls/a/b/', ContinuationToken: 'next' },
+    });
+    expect(s3Client.send.mock.calls).toHaveLength(4);
+  });
+
+  it('surfaces partial S3 deletion failures', async () => {
+    s3Client.send.mockResolvedValueOnce({ Errors: [{ Code: 'AccessDenied' }] });
+    await expect(service.deleteObjects(['part'])).rejects.toThrow('incomplete');
+  });
 });

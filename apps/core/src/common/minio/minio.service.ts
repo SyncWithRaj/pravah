@@ -9,6 +9,7 @@ import {
   UploadPartCopyCommand,
   CompleteMultipartUploadCommand,
   DeleteObjectsCommand,
+  ListObjectsV2Command,
   GetObjectCommand,
   HeadObjectCommand,
 } from '@aws-sdk/client-s3';
@@ -313,17 +314,42 @@ export class MinioService implements OnModuleInit {
     return { destinationKey, compressedSize };
   }
 
-  async deleteObjects(keys: string[]): Promise<void> {
-    if (!keys || keys.length === 0) return;
+  async deleteHls(ownerId: string, fileId: string): Promise<void> {
+    // Only the verified owner's exact file prefix, including every rendition.
+    if (![ownerId, fileId].every((id) => /^[a-zA-Z0-9_-]+$/.test(id)))
+      throw new Error('Invalid HLS prefix');
+    const prefix = `hls/${ownerId}/${fileId}/`;
+    let token: string | undefined;
+    do {
+      const page = await this.s3Client.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucketName,
+          Prefix: prefix,
+          ContinuationToken: token,
+        }),
+      );
+      const keys = (page.Contents ?? []).flatMap((item) =>
+        item.Key?.startsWith(prefix) ? [item.Key] : [],
+      );
+      await this.deleteObjects(keys);
+      token = page.NextContinuationToken;
+    } while (token);
+  }
 
-    await this.s3Client.send(
-      new DeleteObjectsCommand({
-        Bucket: this.bucketName,
-        Delete: {
-          Objects: keys.map((key) => ({ Key: key })),
-        },
-      }),
-    );
+  async deleteObjects(keys: string[]): Promise<void> {
+    // S3 accepts at most 1000 keys per request and can return partial failures.
+    const unique = Array.from(new Set(keys));
+    for (let start = 0; start < unique.length; start += 1000) {
+      const result = await this.s3Client.send(
+        new DeleteObjectsCommand({
+          Bucket: this.bucketName,
+          Delete: {
+            Objects: unique.slice(start, start + 1000).map((Key) => ({ Key })),
+          },
+        }),
+      );
+      if (result.Errors?.length) throw new Error('Object deletion incomplete');
+    }
   }
 
   async getObjectStream(key: string): Promise<Readable> {

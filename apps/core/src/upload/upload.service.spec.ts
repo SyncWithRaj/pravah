@@ -1,3 +1,4 @@
+import { EdgePurgeService } from '../common/cache-manager/edge-purge.service';
 import {
   BadRequestException,
   ConflictException,
@@ -97,6 +98,7 @@ const updatedFileRecord = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe('UploadService', () => {
+  const purge = jest.fn();
   let service: UploadService;
   let prisma: PrismaMock;
   let minio: MinioMock;
@@ -156,6 +158,7 @@ describe('UploadService', () => {
       { get: jest.fn() } as unknown as ConfigService,
       cache as unknown as CacheManagerService,
       transcoding as unknown as TranscodingService,
+      { purge } as unknown as EdgePurgeService,
     );
   });
 
@@ -645,6 +648,7 @@ describe('UploadService', () => {
         expect.objectContaining({ eventType: 'file.version_created' }),
       );
       expect(kafka.emitCacheInvalidate).toHaveBeenCalledWith('file-1');
+      expect(purge).toHaveBeenCalledWith('file-1');
     });
 
     it('gzip-compresses compressible content and stores the compressed size', async () => {

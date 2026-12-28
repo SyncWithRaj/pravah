@@ -1,3 +1,4 @@
+import { EdgePurgeService } from '../common/cache-manager/edge-purge.service';
 import {
   Injectable,
   NotFoundException,
@@ -17,6 +18,7 @@ export class MetadataService {
     private readonly prisma: PrismaService,
     private readonly minioService: MinioService,
     private readonly kafkaService: KafkaService,
+    private readonly edges: EdgePurgeService,
   ) {}
 
   async findAll(
@@ -149,6 +151,8 @@ export class MetadataService {
       if (c.storagePath) keysToDelete.push(c.storagePath);
     });
 
+    if (file.versions.length)
+      await this.minioService.deleteHls(file.ownerId, fileId);
     if (keysToDelete.length > 0) {
       await this.minioService.deleteObjects(keysToDelete);
     }
@@ -159,6 +163,7 @@ export class MetadataService {
 
     // Broadcast cache invalidation across all edge nodes via Kafka
     this.kafkaService.emitCacheInvalidate(fileId);
+    await this.edges.purge(fileId);
     this.logger.log(
       `[Cascade Delete] Deleted file ${fileId} from MinIO & PostgreSQL and broadcasted cache.invalidate over Kafka`,
     );
@@ -184,6 +189,7 @@ export class MetadataService {
       versionId: fileVersion.id,
       versionNumber: fileVersion.versionNumber,
       storagePath: fileVersion.storagePath,
+      isCompressed: fileVersion.isCompressed,
       size: fileVersion.size.toString(),
       checksum: fileVersion.checksum,
       mimeType: file.mimeType,
@@ -205,6 +211,8 @@ export class MetadataService {
         ? {
             versionNumber: file.currentVersion.versionNumber,
             checksum: file.currentVersion.checksum,
+            isCompressed: file.currentVersion.isCompressed,
+            id: file.currentVersion.id,
             size: file.currentVersion.size.toString(),
           }
         : null,
