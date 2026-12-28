@@ -75,7 +75,7 @@ This will be documented as an intentional simplification, not presented as produ
 
 ## 2. The Routing Strategy: Region-Based with Haversine Fallback
 
-As defined in [project.md](file:///home/raj-ribadiya/Desktop/pravah/docs/project.md#L323-L333), we are implementing **Region-Based Routing** as our primary strategy.
+As defined in [project.md](../reports/archive/project.md), we are implementing **Region-Based Routing** as our primary strategy.
 
 ### Decision Tree
 
