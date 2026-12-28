@@ -4,17 +4,7 @@ This workspace package serves the operations UI at http://localhost:8080. It tal
 
 ## Local setup
 
-Use Node 22.13+ or 24 and pnpm 10 as in the repository CI. From the repository root, with the backend configured as described in the [root README](../README.md), run
-
-```sh
-pnpm install --frozen-lockfile
-pnpm --filter core exec prisma generate
-docker compose config -q
-CORE_API_URL=http://core-app:3000 REDIS_HOST=edge-redis MINIO_ENDPOINT=minio KAFKA_BROKERS=redpanda:9092 docker compose up -d --build
-curl -fsS http://localhost:3000/api/v1/health
-```
-
-On a new machine see the [demo guide](../docs/dashboard-demo.md) for container networking and database preparation. **Do not run make seed or make start on a populated database.** The existing seed program deletes file, version, chunk, transcode, replica and node records.
+Use Node 24 and pnpm. Run `make start` from the repository root for a local development setup. See the [deployment guide](../docs/deployment.md). Demo seeding preserves existing files and roles.
 
 Compose builds a Node stage from dashboard/Dockerfile and serves only dist through Nginx. Non-asset routes fall back to index.html. To rebuild just this service, run `docker compose up -d --build dashboard`.
 
@@ -57,7 +47,7 @@ All paths below are relative to /api/v1 except the signed edge URLs. User-facing
 | Capability | Source contract and changes from the old playground |
 | --- | --- |
 | Authentication | POST /auth/register and /auth/login, GET /auth/me and POST /auth/refresh. New users have USER access. Token copying and credential-bearing logs were removed. |
-| Files | All dashboard roles can list and manage their own content via /metadata/files and /:id/versions. Page size is 50. Search, type filtering and sorting apply to the current page. Raster previews are bounded. Deletion requires confirmation. ADMIN receives only node IDs and job states in the paged replica summary. |
+| Files | All dashboard roles can read their own content via /metadata/files and /metadata/files/:id/versions. VIEWER cannot delete files. Page size is 50. Search, type filtering and sorting apply to the current page. Raster previews are bounded. Deletion requires confirmation. ADMIN receives only node IDs and job states in the paged replica summary. |
 | Ingestion | STREAMER and ADMIN use /upload/init or /upload/:id/versions, multipart PUT /upload/:id/chunk/:zeroBasedIndex with file and checksum, /upload/status/:id and /upload/complete. The old simulated dropout is replaced with actual pause, retry and reconciliation. Version initialization replaces any active server upload for that file. |
 | Delivery | Owner GET /download/:id with X-Test-Client-Region uses real routing. Without a region Core serves directly. Explorer reports final headers, Fetch redirect flag and decoded body bytes. No assumption that 206 or a fast response implies HIT. TTFB is shown only if Resource Timing exposes it. Copy signed URL uses /download/:id/signed and grants temporary storage access. |
 | Downloads | Version-pinned GET /download/:id/versions/:number uses Core. Resume validates status and Content-Range before writing. Keep the drawer open. Browsers with a file picker stream to disk. Others buffer up to 256 MiB. Gzip objects cannot resume from decoded offsets. The old saved byte counter alone could not restore downloaded bytes. |
@@ -66,7 +56,7 @@ All paths below are relative to /api/v1 except the signed edge URLs. User-facing
 | Cache | STREAMER and ADMIN receive process cache metrics. Only ADMIN sees POST /admin/cache/purge. Core accepts the request and contacts every registered edge over signed internal HTTP. The dashboard shows the acknowledgement count and lists unconfirmed edges. The cache.invalidated activity event reports the Kafka announcement only. |
 | Replication | ADMIN uses /admin/replication/status/:id, /failed, /retry and /failover/:edgeId. The last action requests re-placement and does not stop a server. Job records are per file and node. COMPLETE may include a cache bypass over 20 MiB. Failed-job file sizes are serialized as decimal strings. |
 | DLQ | ADMIN sees /admin/dlq, /replay and /replay-all with confirmations. The backend includes failed jobs alongside dead letters. |
-| Developer | JWT users create, list and revoke their own /auth/api-keys. Non-admin key roles follow their owner. Newly issued secrets appear once. The key lab calls unified-auth endpoints. Inspector shows sanitized Core calls, including timing to headers for binary requests. Browser-internal redirects and hls.js requests are outside the inspector. |
+| Developer | JWT users list their own keys. All except VIEWER can create and revoke keys at /auth/api-keys. Non-admin key roles follow their owner. Newly issued secrets appear once. The key lab calls unified-auth endpoints. Inspector shows sanitized Core calls, including timing to headers for binary requests. Browser-internal redirects and hls.js requests are outside the inspector. |
 
 Core and Edge emit cache.access. Core may omit node, region and version and reports zero bytes on misses. The overview counts cache events since Core started, not all HTTP requests. It counts peer fills as hits. The zero-traffic ratio is unavailable. Session latency is the producer's cache measurement, separate from browser timings. Core also emits download.activity for the same access, which the UI omits to avoid double counting. Owners and ADMIN receive cache.access, upload.progress, cache.invalidated and dlq.alert. ADMIN and STREAMER receive telemetry.throughput, edge.health_changed, replication.status and replication.repaired. Repair events describe dispatch. Node RAM, disk occupancy, eviction totals, current workload and confirmed replica residency are unavailable through these APIs.
 
@@ -74,7 +64,7 @@ Core and Edge emit cache.access. Core may omit node, region and version and repo
 
 Core sends an HMAC-signed POST to each registered edge with a four-second timeout per edge. Compose supplies `EDGE_PURGE_ORIGINS` as a comma-separated list of `edgeId=http://service:port` entries. With this override enabled, unmapped edges stay unconfirmed. Without it Core uses the registered URLs. Keep these addresses and the signing secret on the server.
 
-For the admin purge response, `success` means acceptance. Inspect `edges` and `allEdgesConfirmed` for delivery acknowledgements. Acknowledged file eviction covers cached original versions on that edge, including disk-backed copies. HLS playlists and segments in Redis have separate TTLs. An offline edge needs another purge after recovery. Replication or concurrent traffic can refill caches immediately.
+For the admin purge response, `success` means acceptance. Inspect `edges` and `allEdgesConfirmed` for delivery acknowledgements. Acknowledged file eviction covers cached original versions on that edge, including disk-backed copies. The file purge includes indexed HLS playlists and segments. Core retries failed acknowledgements through Redis. Replication or concurrent traffic can refill caches immediately.
 
 ## Verification
 

@@ -11,7 +11,7 @@ docker compose ps -a
 curl -fsS http://localhost:3000/api/v1/health
 ```
 
-Look for Core status `ok`, the three edge containers running and `kafka-init` exited with code 0. If you previously stopped Frankfurt, restore it with `docker compose start edge-node-03`. If you used the separate Community broker and the stack is stopped, use `make dev-community`. Do not run `make seed`, `make start` or `make clean` on this populated stack.
+Look for Core status `ok`, the three edge containers running and `kafka-init` exited with code 0. If you previously stopped Frankfurt, restore it with `docker compose start edge-node-03`. If you used the separate Community broker and the stack is stopped, use `make dev-community`. A running stack needs no bootstrap. Avoid `make clean` on a populated stack because it deletes volumes.
 
 ## 2. Sign in
 
@@ -33,10 +33,19 @@ A seed rerun does not reset an existing password. If the admin password has chan
 
 ## 4. Exercise your three files by hand
 
+The runner expects exactly one video, one image and one text file directly in `testing files/`. It creates `pravah-test.txt` if missing. In a new checkout with no media, use FFmpeg to create non-sensitive samples. The `-n` option prevents overwrites.
+
+```sh
+mkdir -p 'testing files'
+ffmpeg -n -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i anullsrc=r=44100:cl=stereo -t 12 -c:v libx264 -crf 18 -pix_fmt yuv420p -c:a aac 'testing files/motion.mp4'
+ffmpeg -n -f lavfi -i testsrc=size=1280x720 -frames:v 1 -update 1 'testing files/pattern.png'
+make test-fixtures
+```
+
 Use the top-level files in `testing files/`. The automated run creates separate copies with a unique prefix, so you can skip the manual uploads if you only need to explore their results.
 
 1. In [Uploads](http://localhost:8080/uploads) select the MP4 first. Start upload, press **Pause** while a part is being sent, and wait for **Paused**. Reload, reselect the unchanged file, and verify the count resumes from acknowledged parts. If localhost finishes too quickly, temporarily throttle uploads in browser network tools. Return to normal speed before the remaining tests.
-2. Watch assembly finish. Open **Files**, select the MP4 and check the file ID, size, current version, jobs and transcode records. Your 43,253,745-byte video uses nine 5 MiB parts including the smaller last part. Start transcoding early by uploading the video first.
+2. Watch assembly finish. Open **Files**, select the MP4 and check the file ID, size, current version, jobs and transcode records. For example, a 43,253,745-byte video uses nine parts with the default 5 MiB chunk size. Start transcoding early by uploading the video first.
 3. Upload the PNG and `pravah-test.txt` separately. In Files switch grid/table, filter and search. Open the PNG, preview it, and download it. Download the text and compare both files with the originals using `cmp`. A smaller stored text version is expected when gzip saves space.
 4. To create a second text version, run the following. Choose **Upload new version** on the original text record, select the new file, confirm and start upload. Download v1 and v2 and compare with their respective source files.
 
@@ -64,7 +73,7 @@ done
 
 ## 6. Play the recording
 
-Open [Video streaming](http://localhost:8080/streaming), choose the MP4 and wait for **Master published**. Press **Load stream** and Play. Seek, pause, resume, try fullscreen and switch from Auto to two listed qualities. Check the buffer and segment history. Your 1920 × 1080 input is eligible for six profiles, down to 144p. Only the returned manifest proves which are available. The original recording has no audio track. The CLI checks every variant and samples a transport segment per variant. Browser playback is a separate check.
+Open [Video streaming](http://localhost:8080/streaming), choose the MP4 and wait for **Master published**. Press **Load stream** and Play. Seek, pause, resume, try fullscreen and switch from Auto to two listed qualities. Check the buffer and segment history. A 1920 × 1080 input is eligible for six profiles, down to 144p. Only the returned manifest proves which are available. The CLI checks every variant and samples a transport segment per variant. Browser playback is a separate check.
 
 ## 7. Test actual failover
 
@@ -85,7 +94,7 @@ Wait for HEALTHY and repeat again. The re-placement button redistributes jobs an
 
 ## 8. Run the API tests from the host
 
-Use Node 22.13+ or 24. Start with one command. Each run creates fresh uploads retained in Files. Supply the dashboard login at the terminal prompts. Password input is hidden. Search for the printed `live-…` prefix in Files after refreshing. Logs under `temp/live-*.log` omit credentials, signed URLs, raw responses and input filenames.
+Use Node 24. Start with one command. Each run creates fresh uploads retained in Files. Supply the dashboard login at the terminal prompts. Password input is hidden. Search for the printed `live-…` prefix in Files after refreshing. Logs under `temp/live-*.log` omit credentials, signed URLs, raw responses and input filenames.
 
 | Command | Coverage |
 | --- | --- |
@@ -123,4 +132,19 @@ Each trio in `testing files/boundaries/` is one byte below, exactly at and one b
 
 ### Local test account
 
-If the default login fails, check for your saved local development credentials first. A second option on your own isolated Docker instance is to use the seeded STREAMER account if present. There is no HTTP password reset route. The seed program deletes file and edge records and should never be used as a password reset.
+If the default login fails, check for your saved local development credentials first. A second option on your own isolated Docker instance is to use the seeded STREAMER account if present. There is no HTTP password reset route. Seeding adds missing development records and preserves existing passwords and uploads.
+
+## 11. Automated recovery drill
+
+Use **only an isolated local development stack**. This test creates small probes, expires one generated key, temporarily stops Frankfurt, waits for rerouting and starts it again. It requires Docker access. Avoid running it concurrently with the media or boundary suites.
+
+```sh
+read -rs -p 'Local test admin password ' PRAVAH_TEST_PASSWORD
+export PRAVAH_TEST_PASSWORD
+node scripts/dev/live/recovery.mjs all
+unset PRAVAH_TEST_PASSWORD
+```
+
+The queue mode creates and checks a real three-attempt failure. The replay mode targets only the generated probe. The offline mode verifies VIEWER denial, key expiry, old version eviction, healthy-region fallback, deletion during downtime and rejection of both previously signed URLs after restart. If interrupted, run `docker compose start edge-node-03` and check the health view.
+
+For a full run without a skipped queue detail check, run `queue` first, then `make test-live`, then `replay REPLICATION_ID` and `offline`. A successful purge requires acknowledgements. The media run checks Loki readiness and ingestion from both services, refresh-token reuse and family revocation, each HLS variant and eviction of a master, child playlist and segment. The suite leaves its demonstration assets for inspection.
