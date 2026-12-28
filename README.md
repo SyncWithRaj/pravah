@@ -5,7 +5,7 @@
 
 Upload a file, route a request to an edge, and follow its path from origin to cache.
 
-[Watch the 71-second demo](docs/pravah-demo.mp4) · [Screenshots](docs/screenshots/README.md) · [API & Swagger](docs/api-reference.md) · [Release checks](docs/reports/release.md)
+[Watch the demo](docs/pravah-demo.mp4) · [Screenshots](docs/screenshots/README.md) · [API & Swagger](docs/api-reference.md) · [Release checks](docs/reports/release.md)
 </div>
 
 ![Live dashboard with regional edge health and recent cache events](docs/screenshots/overview.png)
