@@ -33,7 +33,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'pnpm'
           cache-dependency-path: './pnpm-lock.yaml'
 
@@ -65,7 +65,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'pnpm'
           cache-dependency-path: './pnpm-lock.yaml'
 
@@ -76,7 +76,13 @@ jobs:
         run: pnpm --filter core exec prisma generate
 
       - name: Run test suites (Jest)
-        run: pnpm -r test --ci
+        run: pnpm test
+      - name: Verify live test tooling
+        run: node --test scripts/dev/live/*.test.mjs
+      - name: Install Chromium
+        run: pnpm --filter dashboard exec playwright install --with-deps chromium
+      - name: Dashboard browser tests
+        run: pnpm --filter dashboard e2e
 
   build-verification:
     name: Build Verification
@@ -94,7 +100,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'pnpm'
           cache-dependency-path: './pnpm-lock.yaml'
 
@@ -107,10 +113,14 @@ jobs:
       - name: Build applications
         run: pnpm run build
 
+      - name: Check repeat Edge builds with the existing TypeScript cache
+        run: pnpm --filter edge build
+
       - name: Verify build artifacts
         run: |
           test -f apps/core/dist/src/main.js || (echo "Missing apps/core/dist/src/main.js" && exit 1)
           test -f apps/edge/dist/main.js || (echo "Missing apps/edge/dist/main.js" && exit 1)
+          test -f dashboard/dist/index.html || (echo "Missing dashboard/dist/index.html" && exit 1)
           echo "Build artifacts verified successfully."
 
   terraform-validate:
