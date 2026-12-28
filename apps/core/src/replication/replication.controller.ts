@@ -112,7 +112,13 @@ export class ReplicationController {
       failed: status.filter((s) => s.status === 'FAILED').length,
       pending: status.filter((s) => s.status === 'PENDING').length,
       inProgress: status.filter((s) => s.status === 'IN_PROGRESS').length,
-      jobs: status,
+      bypassed: status.filter(
+        (job) => job.lastError === 'Bypassed: Exceeds RAM Limit',
+      ).length,
+      jobs: status.map(({ payload, ...job }) => {
+        void payload;
+        return { ...job, cacheResidency: 'unverified' };
+      }),
     };
   }
 
