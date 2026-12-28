@@ -4,26 +4,7 @@ Compose runs the control plane, storage, event infrastructure and three edge pro
 
 ## Prepare before recording
 
-From the repository root use a configured local .env with valid secrets. See [setup](../README.md#configuration). Leave an existing .env in place. These shell overrides give the first edge Compose service names even when host-side development variables point to localhost. They apply to the one command only.
-
-```sh
-pnpm install --frozen-lockfile
-pnpm --filter core exec prisma generate
-docker compose config -q
-CORE_API_URL=http://core-app:3000 REDIS_HOST=edge-redis MINIO_ENDPOINT=minio KAFKA_BROKERS=redpanda:9092 docker compose up -d --build
-docker compose ps
-curl -fsS http://localhost:3000/api/v1/health
-```
-
-The service names, ports and internal addresses were checked with Compose config. Running containers and browser playback still require verification on a Docker host.
-
-**Only on a new, disposable local database**, apply the schema and create the three regional records and test users. Skip the following block on existing installations. The current seed deletes files, versions, chunks, transcodes, replication records and edge records. The included make start workflow also seeds.
-
-```sh
-docker compose exec core-app pnpm --filter core exec prisma db push
-docker compose exec core-app pnpm --filter core exec prisma db seed
-docker compose restart core-app
-```
+Start an isolated local stack with `make start` as described in [deployment](deployment.md). The seed only creates missing development records. For a demonstration, use disposable accounts and generated files. [Watch the local walkthrough](pravah-demo.mp4) or [browse all captures](screenshots/README.md).
 
 Open http://localhost:8080. On a disposable seeded instance use the admin username and its local test password defined in apps/core/prisma/seed.ts. On an existing instance sign in with your own ADMIN account. STREAMER can upload and see throughput, but cannot inspect replica jobs or broadcast purges. Creating an account in the UI grants USER. Never record the login or use seeded credentials on a public deployment.
 
