@@ -24,57 +24,62 @@ export function Keys() {
     [endpoint, target] = useState('/metadata/files');
   return (
     <>
-      <Panel title="Create API key">
-        <div className="pad row">
-          <label>
-            Name
-            <input
-              maxLength={100}
-              value={name}
-              onChange={(e) => set(e.target.value)}
-            />
-          </label>
-          <label>
-            Expires in days
-            <input
-              type="number"
-              value={days}
-              min="1"
-              max="365"
-              onChange={(e) => expires(+e.target.value)}
-            />
-          </label>
-          <label>
-            Role
-            <select
-              value={role}
-              disabled={!admin}
-              onChange={(e) => select(e.target.value)}
+      {user.role !== 'VIEWER' && (
+        <Panel title="Create API key">
+          <div className="pad row">
+            <label>
+              Name
+              <input
+                maxLength={100}
+                value={name}
+                onChange={(e) => set(e.target.value)}
+              />
+            </label>
+            <label>
+              Expires in days
+              <input
+                type="number"
+                value={days}
+                min="1"
+                max="365"
+                onChange={(e) => expires(+e.target.value)}
+              />
+            </label>
+            <label>
+              Role
+              <select
+                value={role}
+                disabled={!admin}
+                onChange={(e) => select(e.target.value)}
+              >
+                {['USER', 'VIEWER', 'STREAMER', 'ADMIN'].map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+              </select>
+            </label>
+            <Action
+              variant="primary"
+              disabled={
+                !name.trim() ||
+                !Number.isInteger(days) ||
+                days < 1 ||
+                days > 365
+              }
+              onClick={async () => {
+                const data = await api<{ apiKey: string }>('/auth/api-keys', {
+                  data: { name, role, expiresInDays: days },
+                });
+                show(data.apiKey);
+                set('');
+                await q.refetch();
+              }}
             >
-              {['USER', 'VIEWER', 'STREAMER', 'ADMIN'].map((r) => (
-                <option key={r}>{r}</option>
-              ))}
-            </select>
-          </label>
-          <Action
-            variant="primary"
-            disabled={
-              !name.trim() || !Number.isInteger(days) || days < 1 || days > 365
-            }
-            onClick={async () => {
-              const data = await api<{ apiKey: string }>('/auth/api-keys', {
-                data: { name, role, expiresInDays: days },
-              });
-              show(data.apiKey);
-              set('');
-              await q.refetch();
-            }}
-          >
-            <KeyRound />
-            Create key
-          </Action>
-        </div>
-      </Panel>
+              <KeyRound />
+              Create key
+            </Action>
+          </div>
+        </Panel>
+      )}
       {secret && (
         <Dialog title="Save your key now" close={() => show('')}>
           <p>Shown once. Store it securely before closing.</p>
@@ -104,19 +109,21 @@ export function Keys() {
                     <td>{date(k.lastUsedAt)}</td>
                     <td>{date(k.expiresAt)}</td>
                     <td>
-                      <Action
-                        variant="danger"
-                        confirmText={'Revoke ' + k.name + ' immediately?'}
-                        onClick={async () => {
-                          await api('/auth/api-keys/' + k.id, {
-                            method: 'DELETE',
-                          });
-                          await q.refetch();
-                          notice.set('Key revoked');
-                        }}
-                      >
-                        Revoke
-                      </Action>
+                      {user.role !== 'VIEWER' && (
+                        <Action
+                          variant="danger"
+                          confirmText={'Revoke ' + k.name + ' immediately?'}
+                          onClick={async () => {
+                            await api('/auth/api-keys/' + k.id, {
+                              method: 'DELETE',
+                            });
+                            await q.refetch();
+                            notice.set('Key revoked');
+                          }}
+                        >
+                          Revoke
+                        </Action>
+                      )}
                     </td>
                   </tr>
                 ))}

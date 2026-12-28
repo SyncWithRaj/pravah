@@ -131,6 +131,14 @@ test('session, role filtering and sign-out', async ({ page }) => {
   ).toBeVisible();
   for (const name of ['Replication', 'Dead letter queue', 'Uploads'])
     await expect(page.getByRole('link', { name })).toHaveCount(0);
+  await page.getByRole('link', { name: 'API keys' }).click();
+  await expect(page.getByRole('heading', { name: 'Your keys' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create key' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Files', exact: true }).click();
+  await page.getByRole('button', { name: 'sample.mp4' }).click();
+  await expect(page.getByRole('button', { name: 'Delete file' })).toHaveCount(
+    0,
+  );
   await page.goto('/replication');
   await expect(
     page.getByRole('heading', { name: 'Overview', level: 1 }),

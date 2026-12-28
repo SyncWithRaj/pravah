@@ -61,7 +61,7 @@ function Preview({ file }: { file: Asset }) {
   );
 }
 function Details({ file, close }: { file: Asset; close: () => void }) {
-  const { admin, canUpload, present, transfer } = useApp();
+  const { user, admin, canUpload, present, transfer } = useApp();
   const versions = useData<Version[]>(
     '/metadata/files/' + file.id + '/versions',
   );
@@ -149,22 +149,24 @@ function Details({ file, close }: { file: Asset; close: () => void }) {
             )}
             <Purge id={file.id} />
           </div>
-          <Action
-            variant="danger"
-            disabled={transfer.active && transfer.task?.id === file.id}
-            confirmText={
-              'Permanently delete ' + file.name + ' and all versions?'
-            }
-            onClick={async () => {
-              await api('/metadata/files/' + file.id, { method: 'DELETE' });
-              close();
-              notice.set('File deleted');
-              await queries.invalidateQueries();
-            }}
-          >
-            <Trash2 />
-            Delete file
-          </Action>
+          {user.role !== 'VIEWER' && (
+            <Action
+              variant="danger"
+              disabled={transfer.active && transfer.task?.id === file.id}
+              confirmText={
+                'Permanently delete ' + file.name + ' and all versions?'
+              }
+              onClick={async () => {
+                await api('/metadata/files/' + file.id, { method: 'DELETE' });
+                close();
+                notice.set('File deleted');
+                await queries.invalidateQueries();
+              }}
+            >
+              <Trash2 />
+              Delete file
+            </Action>
+          )}
         </>
       )}
     </Dialog>

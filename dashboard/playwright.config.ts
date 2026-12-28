@@ -6,6 +6,9 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL: 'http://localhost:8080',
+    ...(process.env.PLAYWRIGHT_CHROME
+      ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME } }
+      : {}),
     trace: 'off',
     video: 'off',
     screenshot: 'off',
