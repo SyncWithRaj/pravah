@@ -77,6 +77,19 @@ describe('AuthService', () => {
       updatedAt: new Date(),
     };
 
+    it('rejects an expired session before consulting the database', async () => {
+      const jwt = new JwtService();
+      const expired = await jwt.signAsync(
+        { sub: mockUser.id, jti: 'expired' },
+        { secret: 'test-refresh-secret', expiresIn: -1 },
+      );
+      jwtService.verifyAsync.mockImplementation(jwt.verifyAsync.bind(jwt));
+      await expect(service.refreshToken(expired)).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    });
+
     it('should reject legacy tokens with no jti (fail closed)', async () => {
       jwtService.verifyAsync.mockResolvedValue({
         sub: mockUser.id,
@@ -167,6 +180,7 @@ describe('AuthService', () => {
 
       const mockRedis = {
         get: jest.fn().mockResolvedValue('family-uuid-1'),
+        eval: jest.fn().mockResolvedValue(1),
         set: jest.fn().mockResolvedValue('OK'),
         del: jest.fn().mockResolvedValue(1),
         sadd: jest.fn().mockResolvedValue(1),
@@ -183,18 +197,16 @@ describe('AuthService', () => {
         refresh_token: 'new-refresh-token',
       });
 
-      // Verify old token marked consumed with family id
-      expect(mockRedis.set).toHaveBeenCalledWith(
+      expect(mockRedis.eval).toHaveBeenCalledWith(
+        expect.stringContaining('consumed:'),
+        4,
         `auth:refresh:${mockUser.id}:active-jti-789`,
-        'consumed:family-uuid-1',
-        'EX',
-        7 * 24 * 3600,
-      );
-      // Verify new token stored with same family id
-      expect(mockRedis.set).toHaveBeenCalledWith(
         expect.stringMatching(new RegExp(`^auth:refresh:${mockUser.id}:`)),
+        'auth:refreshfamily:family-uuid-1',
+        `auth:refresh:user:${mockUser.id}`,
         'family-uuid-1',
-        'EX',
+        'family-uuid-1',
+        expect.any(String),
         7 * 24 * 3600,
       );
     });

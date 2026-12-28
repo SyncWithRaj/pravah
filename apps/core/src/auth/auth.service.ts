@@ -257,50 +257,35 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
 
       // 3. Rotate out token: mark old token as consumed and register new token in family
       try {
-        if (typeof this.redis.pipeline === 'function') {
-          const pipe = this.redis.pipeline();
-          pipe.set(
-            tokenKey,
-            `consumed:${familyId}`,
-            'EX',
-            REFRESH_TOKEN_TTL_SECONDS,
-          );
-          pipe.set(
-            `auth:refresh:${user.id}:${newJti}`,
-            familyId,
-            'EX',
-            REFRESH_TOKEN_TTL_SECONDS,
-          );
-          pipe.sadd(`auth:refreshfamily:${familyId}`, newJti);
-          pipe.expire(
-            `auth:refreshfamily:${familyId}`,
-            REFRESH_TOKEN_TTL_SECONDS,
-          );
-          pipe.sadd(`auth:refresh:user:${user.id}`, newJti);
-          pipe.expire(
-            `auth:refresh:user:${user.id}`,
-            REFRESH_TOKEN_TTL_SECONDS,
-          );
-          await pipe.exec();
-        } else {
-          await this.redis.set(
-            tokenKey,
-            `consumed:${familyId}`,
-            'EX',
-            REFRESH_TOKEN_TTL_SECONDS,
-          );
-          await this.redis.set(
-            `auth:refresh:${user.id}:${newJti}`,
-            familyId,
-            'EX',
-            REFRESH_TOKEN_TTL_SECONDS,
-          );
-          if (typeof this.redis.sadd === 'function') {
-            await this.redis.sadd(`auth:refreshfamily:${familyId}`, newJti);
-            await this.redis.sadd(`auth:refresh:user:${user.id}`, newJti);
-          }
+        // Compare and replace in one transaction so simultaneous refreshes
+        // cannot both create a successor for the same token.
+        const rotated = await this.redis.eval(
+          `
+            if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+            redis.call('SET', KEYS[1], 'consumed:' .. ARGV[2], 'EX', ARGV[4])
+            redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[4])
+            for i = 3, 4 do
+              redis.call('SADD', KEYS[i], ARGV[3])
+              redis.call('EXPIRE', KEYS[i], ARGV[4])
+            end
+            return 1
+          `,
+          4,
+          tokenKey,
+          `auth:refresh:${user.id}:${newJti}`,
+          `auth:refreshfamily:${familyId}`,
+          `auth:refresh:user:${user.id}`,
+          tokenState,
+          familyId,
+          newJti,
+          REFRESH_TOKEN_TTL_SECONDS,
+        );
+        if (rotated !== 1) {
+          await this.revokeFamily(user.id, familyId);
+          throw new UnauthorizedException('Refresh token already consumed');
         }
       } catch (err: unknown) {
+        if (err instanceof UnauthorizedException) throw err;
         const msg = err instanceof Error ? err.message : 'Redis failure';
         this.logger.error(`Failed to rotate refresh token in Redis: ${msg}`);
         throw new UnauthorizedException('Authentication service unavailable');
