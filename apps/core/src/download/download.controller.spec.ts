@@ -14,6 +14,7 @@ import { UnifiedAuthGuard } from '../auth';
 
 type DownloadServiceMock = {
   assertVersionAccess: jest.Mock;
+  getCurrentVersion: jest.Mock;
 };
 
 type RoutingServiceMock = {
@@ -21,6 +22,7 @@ type RoutingServiceMock = {
 };
 
 type ConfigServiceMock = {
+  getOrThrow: jest.Mock;
   get: jest.Mock;
 };
 
@@ -31,9 +33,15 @@ describe('DownloadController version authorization', () => {
   let configService: ConfigServiceMock;
 
   beforeEach(async () => {
-    downloadService = { assertVersionAccess: jest.fn() };
+    downloadService = {
+      assertVersionAccess: jest.fn(),
+      getCurrentVersion: jest.fn(),
+    };
     routingService = { selectBestEdge: jest.fn() };
-    configService = { get: jest.fn() };
+    configService = {
+      get: jest.fn(),
+      getOrThrow: jest.fn().mockReturnValue('test'),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [DownloadController],
@@ -68,6 +76,28 @@ describe('DownloadController version authorization', () => {
       setHeader: jest.fn(),
       redirect: jest.fn(),
     }) as unknown as Response;
+
+  it('checks ownership before issuing a scoped HLS master', async () => {
+    downloadService.getCurrentVersion.mockRejectedValueOnce(
+      new ForbiddenException(),
+    );
+    await expect(
+      controller.getHlsMaster(mockUser('b'), 'file-a', mockRequest()),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(routingService.selectBestEdge).not.toHaveBeenCalled();
+    downloadService.getCurrentVersion.mockResolvedValue(2);
+    routingService.selectBestEdge.mockReturnValue({
+      edge: { id: 'edge', endpointUrl: 'http://localhost:3001' },
+    });
+    const result = await controller.getHlsMaster(
+      mockUser('a'),
+      'file-a',
+      mockRequest(),
+    );
+    expect(result.url).toMatch(
+      /^http:\/\/localhost:3001\/edge\/content\/file-a\/hls\/master.m3u8\?v=2&exp=\d+&sig=[a-f0-9]{64}$/,
+    );
+  });
 
   it('rejects a non-owner before selecting an edge', async () => {
     downloadService.assertVersionAccess.mockRejectedValue(

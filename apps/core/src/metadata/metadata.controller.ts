@@ -21,7 +21,11 @@ export class MetadataController {
     @CurrentUser() user: Omit<User, 'passwordHash'>,
     @Query() query: GetFilesQueryDto,
   ) {
-    return this.metadataService.findAll(user.id, query);
+    return this.metadataService.findAll(
+      user.id,
+      query,
+      user.role === Role.ADMIN,
+    );
   }
 
   @Get('files/:fileId')

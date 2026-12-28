@@ -1,5 +1,5 @@
 import { Controller } from '@nestjs/common';
-import { MessagePattern, Payload } from '@nestjs/microservices';
+import { EventPattern, MessagePattern, Payload } from '@nestjs/microservices';
 import {
   AnalyticsService,
   CacheAccessMessage,
@@ -25,7 +25,7 @@ export class TelemetryController {
     this.analyticsService.handleCacheAccess(data);
   }
 
-  @MessagePattern('edge.health_changed')
+  @EventPattern('edge.health_changed')
   handleHealthChange(@Payload() message: HealthChangeMessage | string) {
     const data: HealthChangeMessage =
       typeof message === 'string'
@@ -45,7 +45,7 @@ export class TelemetryController {
     this.analyticsService.handleReplicationStatus(data);
   }
 
-  @MessagePattern('cache.invalidate')
+  @EventPattern('cache.invalidate')
   handleCacheInvalidate(@Payload() message: CacheInvalidateMessage | string) {
     const data: CacheInvalidateMessage =
       typeof message === 'string'

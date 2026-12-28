@@ -839,7 +839,7 @@ pravah/
 │           ├── minio/           # MinIO/S3 object streaming
 │           ├── metrics/         # Prometheus counters + histograms
 │           └── kafka/           # Event producer (cdn.cache_access)
-├── dashboard/                   # Real-time operator web UI (HTML/JS)
+├── dashboard/                   # Real-time operator console (React/TypeScript)
 ├── infra/
 │   ├── docker/                  # Docker Compose (core + edge clusters)
 │   ├── nginx/                   # Zero-copy reverse proxy configs

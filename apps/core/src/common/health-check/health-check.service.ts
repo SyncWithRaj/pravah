@@ -17,6 +17,7 @@ export interface EdgeNodeRecord {
   longitude: number;
   status: EdgeNodeStatus;
   missedCycles: number;
+  lastHeartbeat?: string;
 }
 
 @Injectable()
@@ -72,6 +73,10 @@ export class HealthCheckService implements OnModuleInit {
       const heartbeat = await this.redis.get(`edge:${edgeId}:heartbeat`);
 
       if (heartbeat) {
+        const timestamp = Number(heartbeat);
+        if (timestamp > 0 && Number.isFinite(new Date(timestamp).getTime())) {
+          node.lastHeartbeat = new Date(timestamp).toISOString();
+        }
         if (node.status !== EdgeNodeStatus.HEALTHY) {
           this.logger.log(
             `Edge ${node.name} recovered: ${node.status} -> HEALTHY`,
@@ -116,6 +121,7 @@ export class HealthCheckService implements OnModuleInit {
         longitude: node.longitude,
         status: node.status,
         missedCycles: existing?.missedCycles ?? 0,
+        lastHeartbeat: existing?.lastHeartbeat,
       };
       newMap.set(node.id, record);
       const gaugeVal =

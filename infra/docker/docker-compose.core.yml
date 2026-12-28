@@ -28,9 +28,12 @@ services:
 
   # 3. Redpanda / Kafka (Distributed Event Bus)
   redpanda:
-    image: docker.redpanda.com/redpandadata/redpanda:latest
+    image: ${REDPANDA_IMAGE:-docker.redpanda.com/redpandadata/redpanda:latest}
     container_name: pravah-redpanda
     restart: always
+    # Recreate the broker when switching the volume behind the same Compose key.
+    labels:
+      pravah.broker-volume: ${REDPANDA_DATA_VOLUME:-${COMPOSE_PROJECT_NAME}_redpanda_data}
     command:
       - redpanda start
       - --smp 1
@@ -41,6 +44,9 @@ services:
       - --advertise-kafka-addr PLAINTEXT://redpanda:9092,OUTSIDE://${CORE_PUBLIC_IP:-localhost}:19092
       - --set redpanda.enable_sasl=true
       - --set redpanda.superusers=['admin']
+      # First bootstrap only. A single broker and CPU need no continuous balancing.
+      - --set redpanda.partition_autobalancing_mode=node_add
+      - --set redpanda.core_balancing_continuous=false
     ports:
       - "127.0.0.1:9644:9644"
     volumes:
@@ -50,7 +56,7 @@ services:
 
   # 3b. Kafka / Redpanda Bootstrap & SASL Provisioning
   kafka-init:
-    image: docker.redpanda.com/redpandadata/redpanda:latest
+    image: ${REDPANDA_IMAGE:-docker.redpanda.com/redpandadata/redpanda:latest}
     container_name: pravah-kafka-init
     depends_on:
       redpanda:
@@ -153,6 +159,7 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
       - OTEL_SERVICE_NAME=pravah-core
       - INTERNAL_SERVICE_SECRET=${INTERNAL_SERVICE_SECRET}
+      - EDGE_PURGE_ORIGINS=${EDGE_PURGE_ORIGINS:-edge-node-01=http://edge-app:3001,edge-node-02=http://edge-node-02:4001,edge-node-03=http://edge-node-03:5001}
       - EDGE_URL_SIGNING_SECRET=${EDGE_URL_SIGNING_SECRET}
       - REDIS_PASSWORD=${REDIS_PASSWORD}
       - KAFKA_SASL_USERNAME=${KAFKA_SASL_USERNAME:-pravah-core}
@@ -253,14 +260,15 @@ services:
   dashboard:
     build:
       context: ../..
-      dockerfile: infra/docker/Dockerfile.dashboard
+      dockerfile: dashboard/Dockerfile
+      args:
+        VITE_CORE_API_URL: ${VITE_CORE_API_URL:-}
+        VITE_ENVIRONMENT: ${VITE_ENVIRONMENT:-}
     image: pravah-dashboard:latest
     container_name: pravah-dashboard
     restart: always
     ports:
       - "8080:80"
-    volumes:
-      - ../../dashboard:/usr/share/nginx/html:ro
     networks:
       - pravah-net
 
@@ -269,6 +277,7 @@ volumes:
   redis_data:
   minio_data:
   redpanda_data:
+    name: ${REDPANDA_DATA_VOLUME:-${COMPOSE_PROJECT_NAME}_redpanda_data}
   grafana_data:
 
 networks:

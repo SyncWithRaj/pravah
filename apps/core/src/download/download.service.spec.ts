@@ -120,6 +120,21 @@ describe('DownloadService', () => {
     );
   });
 
+  it.each([-1, 0, 1])(
+    'only attempts a PNG cache fill through 20 MiB (offset %i)',
+    async (delta) => {
+      const size = 20 * 1024 ** 2 + delta;
+      cache.getMetadata.mockResolvedValue(
+        cachedMetadata({ size, contentType: 'image/png' }),
+      );
+      prisma.fileVersion.findUnique.mockResolvedValue(versionRecord());
+      minio.getObjectStream.mockResolvedValue(Readable.from([]));
+      const result = await service.downloadSpecificVersion('user-1', 'file-1', 1);
+      result.stream?.resume();
+      expect(cache.acquireStampedeLock).toHaveBeenCalledTimes(delta <= 0 ? 1 : 0);
+    },
+  );
+
   describe('getCurrentVersion', () => {
     it('returns the current version number for the owner', async () => {
       prisma.file.findUnique.mockResolvedValue({
@@ -328,6 +343,7 @@ describe('DownloadService', () => {
 
       expect(result.contentLength).toBe(5);
       expect(result.contentRange).toBe('bytes 0-4/11');
+      expect(result.cacheStatus).toBe('HIT');
     });
 
     it('rejects an unsatisfiable byte range', async () => {
@@ -383,6 +399,7 @@ describe('DownloadService', () => {
       expect(result.stream).toBeInstanceOf(Readable);
       expect(result.fileName).toBe('video.mp4');
       expect(result.etag).toBe('"etag-origin"');
+      expect(result.cacheStatus).toBe('MISS');
       expect(cache.acquireStampedeLock).not.toHaveBeenCalled();
       expect(cache.emitCacheMiss).toHaveBeenCalledWith(
         'file-1',
@@ -414,6 +431,7 @@ describe('DownloadService', () => {
       expect(result.stream).toBe(stream);
       expect(result.contentLength).toBe(5);
       expect(result.contentRange).toBe('bytes 0-4/11');
+      expect(result.cacheStatus).toBe('MISS');
       expect(minio.getObjectStreamWithRange).toHaveBeenCalledWith(
         'files/user-1/file-1/v1/video.mp4',
         'bytes=0-4',

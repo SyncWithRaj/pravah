@@ -39,10 +39,16 @@ describe('MetadataController', () => {
   it('lists files with the query filters', async () => {
     await controller.getFiles(user, { page: 2, limit: 5 });
 
-    expect(service.findAll).toHaveBeenCalledWith('user-1', {
-      page: 2,
-      limit: 5,
-    });
+    expect(service.findAll).toHaveBeenCalledWith(
+      'user-1',
+      {
+        page: 2,
+        limit: 5,
+      },
+      false,
+    );
+    await controller.getFiles({ ...user, role: 'ADMIN' }, {});
+    expect(service.findAll).toHaveBeenCalledWith('user-1', {}, true);
   });
 
   it('loads file details, versions, and deletes with the caller identity', async () => {

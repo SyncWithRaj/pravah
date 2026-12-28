@@ -160,6 +160,7 @@ describe('HealthCheckService', () => {
 
     await service.monitorEdgeHealth();
 
+    expect(service.getAllNodes()[0].lastHeartbeat).toMatch(/^\d{4}-/);
     expect(prisma.edgeNode.update).not.toHaveBeenCalled();
     expect(kafka.emitEdgeHealthChanged).not.toHaveBeenCalled();
   });

@@ -5,14 +5,13 @@ import {
   HttpCode,
   HttpStatus,
   Logger,
-  Inject,
-  forwardRef,
+  BadRequestException,
   UseGuards,
 } from '@nestjs/common';
-import { MessagePattern, Payload } from '@nestjs/microservices';
+import { EventPattern, Payload } from '@nestjs/microservices';
 import { CacheManagerService } from './cache-manager.service';
 import { KafkaService } from '../kafka/kafka.service';
-import { TelemetryGateway } from '../../telemetry/telemetry.gateway';
+import { EdgePurgeService } from './edge-purge.service';
 import { UnifiedAuthGuard, RolesGuard, Roles } from '../../auth';
 import { Role } from '@prisma/client';
 import { Throttle } from '../decorators/throttle.decorator';
@@ -27,30 +26,35 @@ export class CacheManagerController {
   constructor(
     private readonly cacheManagerService: CacheManagerService,
     private readonly kafkaService: KafkaService,
-    @Inject(forwardRef(() => TelemetryGateway))
-    private readonly telemetryGateway: TelemetryGateway,
+    private readonly edges: EdgePurgeService,
   ) {}
 
   @Post('purge')
   @HttpCode(HttpStatus.OK)
-  purgeCache(@Body('fileId') fileId: string) {
+  async purgeCache(@Body('fileId') fileId: string) {
     if (!fileId) {
       return { success: false, message: 'fileId is required' };
     }
 
+    if (typeof fileId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(fileId)) {
+      throw new BadRequestException('Invalid file id');
+    }
+
     this.kafkaService.emitCacheInvalidate(fileId);
-    this.telemetryGateway.broadcastCacheInvalidated({
-      fileId,
-      reason: 'Manual Cluster Purge',
-      timestamp: new Date().toISOString(),
-    });
+    const edges = await this.edges.purge(fileId);
+    const confirmed = edges.filter((edge) => edge.confirmed).length;
     this.logger.log(
-      `[Purge] Broadcasted cache invalidation for file ${fileId} over Kafka`,
+      `[Purge] ${fileId} confirmed by ${confirmed}/${edges.length} edges`,
     );
-    return { success: true, message: 'Purge event broadcasted to cluster' };
+    return {
+      success: true,
+      message: 'Purge event broadcasted to cluster',
+      edges,
+      allEdgesConfirmed: edges.length > 0 && confirmed === edges.length,
+    };
   }
 
-  @MessagePattern('cache.invalidate')
+  @EventPattern('cache.invalidate')
   async handleCacheInvalidate(@Payload() message: unknown) {
     let fileId: string | undefined;
 

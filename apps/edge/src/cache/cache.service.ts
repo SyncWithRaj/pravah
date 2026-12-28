@@ -327,40 +327,44 @@ export class EdgeCacheService implements OnModuleInit, OnModuleDestroy {
   }
 
   async evictFile(fileId: string): Promise<void> {
-    const setKey = `file:${fileId}:keys`;
-    const versionKeys = await this.redis.smembers(setKey);
-
-    if (!versionKeys || versionKeys.length === 0) {
-      return;
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(fileId)) {
+      throw new Error('Invalid file id');
     }
 
-    const pipeline = this.redis.pipeline();
-
-    for (const baseKey of versionKeys) {
-      pipeline.zrem('cache:lru', baseKey);
-      const luaScript = `
-        local size = redis.call("HGET", KEYS[1], "size")
-        if size then
-          redis.call("DECRBY", "cache:size", tonumber(size))
+    // Remove the version index and its entries atomically. Redis accounts for
+    // disk-backed files at one tenth of their size in cacheFile().
+    const count = await this.redis.eval(
+      `
+        local versions = redis.call('SMEMBERS', KEYS[1])
+        local freed = 0
+        for _, base in ipairs(versions) do
+          local meta = base .. ':meta'
+          local size = tonumber(redis.call('HGET', meta, 'size')) or 0
+          if redis.call('HGET', meta, 'isDiskBacked') == '1' then
+            size = math.floor(size / 10)
+          end
+          freed = freed + size
+          redis.call('ZREM', 'cache:lru', base)
+          redis.call('DEL', meta, base .. ':data')
         end
-        redis.call("DEL", KEYS[1])
-        redis.call("DEL", KEYS[2])
-      `;
-      pipeline.eval(luaScript, 2, `${baseKey}:meta`, `${baseKey}:data`);
-    }
-
-    pipeline.del(`file:${fileId}:current`);
-    pipeline.del(setKey);
-
-    await pipeline.exec();
-
-    // Clean up disk files asynchronously
-    const diskDir = path.join(this.diskCachePath, fileId);
-    fs.promises.rm(diskDir, { recursive: true, force: true }).catch(() => {});
-
-    this.logger.log(
-      `Evicted file ${fileId} (${versionKeys.length} versions) from edge cache & disk`,
+        if freed > 0 then
+          local current = tonumber(redis.call('GET', 'cache:size')) or 0
+          redis.call('SET', 'cache:size', math.max(0, current - freed))
+        end
+        redis.call('DEL', KEYS[1], KEYS[2])
+        return #versions
+      `,
+      2,
+      `file:${fileId}:keys`,
+      `file:${fileId}:current`,
     );
+
+    // Also retry disk cleanup if an earlier attempt already removed the index.
+    await fs.promises.rm(path.join(this.diskCachePath, fileId), {
+      recursive: true,
+      force: true,
+    });
+    this.logger.log(`Evicted file ${fileId} (${count} versions) from edge cache & disk`);
   }
 
   // ─────────────────────────────────────────────────────────────────────────────

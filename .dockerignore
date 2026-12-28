@@ -20,3 +20,11 @@ temp/
 npm-debug.log
 yarn-error.log
 pnpm-debug.log
+dashboard/node_modules
+dashboard/dist
+dashboard/.env*
+dashboard/test-results
+dashboard/playwright-report
+dashboard-legacy
+
+testing files/

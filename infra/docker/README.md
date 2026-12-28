@@ -10,7 +10,6 @@ This directory contains production Dockerfiles, Compose configurations, and auto
 infra/docker/
 ├── Dockerfile.core            # Multi-stage production container for Core Control Plane
 ├── Dockerfile.edge            # Multi-stage optimized container for Edge Data Plane
-├── Dockerfile.dashboard       # Static web server container for the WebSocket Dashboard
 │
 ├── docker-compose.core.yml    # Compose stack for Core (PostgreSQL, Redis, Kafka, MinIO, Core API)
 ├── docker-compose.edge.yml    # Compose stack for Edge (Local Redis, Edge Node, Promtail)
@@ -41,6 +40,35 @@ export COMPOSE_DOCKER_CLI_BUILD=1
 ---
 
 ## Local Development Stacks
+
+### Redpanda stops during a broker upgrade
+
+If `docker logs pravah-redpanda` reports a license requirement for
+`partition_auto_balancing_continuous` and `core_balancing_continuous`,
+new brokers use Community settings. Redpanda reads those settings only
+on [first bootstrap](https://docs.redpanda.com/streaming/current/reference/rpk/rpk-redpanda/rpk-redpanda-start/).
+
+For local testing with the images already built, run from the repository root
+
+```bash
+make dev-community
+docker compose ps -a
+docker compose logs --tail 40 redpanda kafka-init
+```
+
+This starts the full stack using a separate persistent Kafka volume,
+`pravah_redpanda_community`. It starts with empty topics and offsets.
+Postgres, Redis and MinIO are shared with the original stack. The original
+Kafka volume remains intact. Use the same target on subsequent starts.
+To rebuild code against the test broker, use
+`REDPANDA_DATA_VOLUME=pravah_redpanda_community make dev`.
+
+If you need the original Kafka history, first back up the original volume.
+Follow the [Redpanda upgrade recovery procedure](https://docs.redpanda.com/streaming/current/upgrade/rolling-upgrade/).
+Use `REDPANDA_IMAGE` to select the exact pre-upgrade image for both the broker
+and provisioning container with the original volume. Once that broker runs,
+[disable the two continuous balancing features](https://docs.redpanda.com/streaming/current/get-started/licensing/disable-enterprise-features/)
+before retrying the upgrade. Avoid `make clean` and `docker compose down -v`.
 
 ### 1. Launch Central Core Dependencies
 ```bash
@@ -73,3 +101,5 @@ Starts:
   ```bash
   bash infra/docker/deploy-edge.sh
   ```
+
+The Compose dashboard service builds [dashboard/Dockerfile](../../dashboard/Dockerfile) from the repository root. The final stage serves only compiled assets. See the [dashboard guide](../../dashboard/README.md).

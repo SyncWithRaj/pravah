@@ -1,65 +1,62 @@
 import { CacheManagerController } from './cache-manager.controller';
 import { CacheManagerService } from './cache-manager.service';
 import { KafkaService } from '../kafka/kafka.service';
-import { TelemetryGateway } from '../../telemetry/telemetry.gateway';
+import { EdgePurgeService } from './edge-purge.service';
 
 type CacheMock = { evictFile: jest.Mock };
 type KafkaMock = { emitCacheInvalidate: jest.Mock };
-type CacheInvalidation = {
-  fileId: string;
-  reason: string;
-  timestamp: string;
-};
-type TelemetryMock = {
-  broadcastCacheInvalidated: jest.Mock<void, [CacheInvalidation]>;
-};
-
 describe('CacheManagerController', () => {
   let controller: CacheManagerController;
   let cache: CacheMock;
   let kafka: KafkaMock;
-  let telemetry: TelemetryMock;
+  let purge: jest.Mock;
 
   beforeEach(() => {
     cache = { evictFile: jest.fn().mockResolvedValue(['file:file-1:v1']) };
     kafka = { emitCacheInvalidate: jest.fn() };
-    telemetry = {
-      broadcastCacheInvalidated: jest.fn<void, [CacheInvalidation]>(),
-    };
+    purge = jest.fn().mockResolvedValue([]);
     controller = new CacheManagerController(
       cache as unknown as CacheManagerService,
       kafka as unknown as KafkaService,
-      telemetry as unknown as TelemetryGateway,
+      { purge } as unknown as EdgePurgeService,
     );
   });
 
-  it('refuses to purge without a file id', () => {
-    expect(controller.purgeCache('')).toEqual({
+  it('rejects missing or unsafe identifiers before making any requests', async () => {
+    await expect(controller.purgeCache('')).resolves.toEqual({
       success: false,
       message: 'fileId is required',
     });
-    expect(kafka.emitCacheInvalidate).not.toHaveBeenCalled();
-    expect(telemetry.broadcastCacheInvalidated).not.toHaveBeenCalled();
-  });
-
-  it('broadcasts a manual cluster purge', () => {
-    const result = controller.purgeCache('file-1');
-
-    expect(kafka.emitCacheInvalidate).toHaveBeenCalledWith('file-1');
-    expect(telemetry.broadcastCacheInvalidated).toHaveBeenCalledWith(
-      expect.objectContaining({
-        fileId: 'file-1',
-        reason: 'Manual Cluster Purge',
-      }),
+    await expect(controller.purgeCache('../bad')).rejects.toThrow(
+      'Invalid file id',
     );
-    const payload = telemetry.broadcastCacheInvalidated.mock
-      .calls[0][0] as unknown as { timestamp: string };
-    expect(typeof payload.timestamp).toBe('string');
-    expect(result).toEqual({
-      success: true,
-      message: 'Purge event broadcasted to cluster',
-    });
+    expect(kafka.emitCacheInvalidate).not.toHaveBeenCalled();
+    expect(purge).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { confirmations: [true, true], allEdgesConfirmed: true },
+    { confirmations: [true, false], allEdgesConfirmed: false },
+    { confirmations: [], allEdgesConfirmed: false },
+  ])(
+    'reports manual purge results for $confirmations',
+    async ({ confirmations, allEdgesConfirmed }) => {
+      const edges = confirmations.map((confirmed, i) => ({
+        edgeId: 'edge-' + i,
+        confirmed,
+      }));
+      purge.mockResolvedValue(edges);
+      const result = await controller.purgeCache('file-1');
+      expect(kafka.emitCacheInvalidate).toHaveBeenCalledWith('file-1');
+      expect(purge).toHaveBeenCalledWith('file-1');
+      expect(result).toEqual({
+        success: true,
+        message: 'Purge event broadcasted to cluster',
+        allEdgesConfirmed,
+        edges,
+      });
+    },
+  );
 
   it('evicts a file from a direct cache.invalidate message', async () => {
     await controller.handleCacheInvalidate({ fileId: 'file-1' });

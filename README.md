@@ -359,7 +359,7 @@ pravah/
 │           ├── kafka/            # Producer + SASL config
 │           └── minio/            # Origin client
 │
-├── dashboard/                    # Zero-build operations UI (HTML + JS)
+├── dashboard/                    # React + TypeScript CDN console
 ├── infra/
 │   ├── docker/                   # Compose files, Dockerfiles, deploy scripts
 │   ├── nginx/                    # Edge reverse proxy configuration
@@ -435,13 +435,13 @@ KAFKA_EDGE_SASL_PASSWORD=
 docker compose up -d --build
 ```
 
-This starts PostgreSQL, Redis, Redpanda with SASL provisioning, MinIO, the core API, three edge nodes, the Nginx edge proxy, and the observability stack.
+This starts the dashboard on port 8080, PostgreSQL, Redis, Redpanda with SASL provisioning, MinIO, the core API, three edge nodes, the Nginx edge proxy, and the observability stack.
 
 ### 4. Apply the schema and seed
 
 ```bash
 make migrate     # prisma migrate dev
-make seed        # edge nodes + demo users
+make seed        # disposable databases only, clears content and edge records
 ```
 
 > **Note:** database migrations are intentionally a separate step. Run them once after the first boot and after pulling schema changes.
@@ -464,6 +464,8 @@ make seed        # edge nodes + demo users
 | Loki | http://localhost:3100 |
 
 `5432` is published for local tooling. Redis, Kafka's external listener and the Redpanda admin API are **not published**; they are reachable only on the `pravah-net` bridge.
+
+For frontend development, run `docker compose stop dashboard` followed by `make ui`. Both servers use port 8080. See the [dashboard guide](dashboard/README.md) and [recording walkthrough](docs/dashboard-demo.md).
 
 ### 6. Try a request
 

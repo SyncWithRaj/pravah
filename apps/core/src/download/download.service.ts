@@ -13,6 +13,7 @@ import { CacheManagerService } from '../common/cache-manager/cache-manager.servi
 import * as crypto from 'crypto';
 
 export interface DownloadResult {
+  cacheStatus?: 'HIT' | 'MISS';
   isNotModified?: boolean;
   stream?: Readable;
   contentLength?: number;
@@ -141,6 +142,7 @@ export class DownloadService {
       stream,
       contentLength,
       contentRange,
+      cacheStatus: 'HIT',
       contentType: metadata.contentType,
       totalSize: metadata.size,
       etag: metadata.etag,
@@ -395,6 +397,7 @@ export class DownloadService {
     this.cacheManagerService.emitCacheMiss(fileId, Date.now() - startTime);
 
     return {
+      cacheStatus: 'MISS',
       stream: resultStream,
       contentLength,
       contentRange,

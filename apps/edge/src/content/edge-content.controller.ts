@@ -421,17 +421,25 @@ export class EdgeContentController {
       throw new NotFoundException('Not found in local cache');
     }
 
+    this.setHeader(res, 'X-CDN-Edge', this.edgeNodeId);
+    this.setHeader(res, 'X-CDN-Region', this.edgeRegion);
+
+    this.setHeader(res, 'X-Content-Type-Options', 'nosniff');
+    this.setHeader(res, 'Content-Security-Policy', "sandbox; default-src 'none'");
+
     // 2. Direct RAM Cache Hit (Fast path)
     const cached = await this.edgeCacheService.getBinary(fileId, versionStr, 0);
     if (cached) {
       const durationSec = (performance.now() - reqStart) / 1000;
+      const part = this.responsePart(req, res, cached);
+      if (!part) return;
       this.logger.log(`[Cache Hit] Served ${fileId} v${version} from Edge Cache`);
       activeSpan?.setAttribute('cdn.cache_state', 'HIT');
-      activeSpan?.setAttribute('cdn.bytes_served', cached.length);
+      activeSpan?.setAttribute('cdn.bytes_served', part.body.length);
       this.metricsService.cacheHitsTotal.inc();
-      this.metricsService.bytesServedTotal.inc({ source: 'ram_cache' }, cached.length);
+      this.metricsService.bytesServedTotal.inc({ source: 'ram_cache' }, part.body.length);
       this.metricsService.requestDuration.observe(
-        { cache_result: 'hit', status_code: '200' },
+        { cache_result: 'hit', status_code: String(part.status) },
         durationSec,
       );
       this.kafkaService.emitCacheAccess({
@@ -440,7 +448,7 @@ export class EdgeContentController {
         edgeId: this.edgeNodeId,
         region: this.edgeRegion,
         eventType: 'hit',
-        bytesServed: cached.length,
+        bytesServed: part.body.length,
         downloadLatencyMs: Math.round(performance.now() - reqStart),
         timestamp: new Date().toISOString(),
       });
@@ -450,9 +458,7 @@ export class EdgeContentController {
       if (meta?.etag) this.setHeader(res, 'ETag', meta.etag);
       if (meta?.contentEncoding) this.setHeader(res, 'Content-Encoding', meta.contentEncoding);
       this.setHeader(res, 'X-Cache', 'HIT');
-      this.setHeader(res, 'X-CDN-Edge', this.edgeNodeId);
-      this.setHeader(res, 'X-CDN-Region', this.edgeRegion);
-      return this.sendResponse(res, HttpStatus.OK, cached);
+      return this.sendResponse(res, part.status, part.body);
     }
 
     this.logger.log(`[Cache Miss] ${fileId} v${version} — starting tiered cache fill`);
@@ -474,7 +480,10 @@ export class EdgeContentController {
       if (retryBuffer) {
         this.logger.log(`[Stampede] Resolved from cache after wait for ${fileId} v${version}`);
         this.metricsService.cacheHitsTotal.inc();
-        return this.sendResponse(res, HttpStatus.OK, retryBuffer);
+        this.setHeader(res, 'X-Cache', 'HIT');
+        const part = this.responsePart(req, res, retryBuffer);
+        if (part) return this.sendResponse(res, part.status, part.body);
+        return;
       }
       return this.streamFromOriginDirect(fileId, version, res);
     }
@@ -537,10 +546,12 @@ export class EdgeContentController {
               this.logger.log(`[Peer Fetch] Cached ${fileId} v${version} locally`);
 
               const durationSec = (performance.now() - reqStart) / 1000;
+              const part = this.responsePart(req, res, buffer);
+              if (!part) return;
               this.metricsService.peerFetchesTotal.inc({ peer_id: peer.edgeId, status: 'success' });
-              this.metricsService.bytesServedTotal.inc({ source: 'peer_cache' }, buffer.length);
+              this.metricsService.bytesServedTotal.inc({ source: 'peer_cache' }, part.body.length);
               this.metricsService.requestDuration.observe(
-                { cache_result: 'peer_fill', status_code: '200' },
+                { cache_result: 'peer_fill', status_code: String(part.status) },
                 durationSec,
               );
               this.kafkaService.emitCacheAccess({
@@ -549,13 +560,14 @@ export class EdgeContentController {
                 edgeId: this.edgeNodeId,
                 region: this.edgeRegion,
                 eventType: 'peer_fill',
-                bytesServed: buffer.length,
+                bytesServed: part.body.length,
                 downloadLatencyMs: Math.round(performance.now() - reqStart),
                 timestamp: new Date().toISOString(),
               });
 
+              this.setHeader(res, 'Content-Type', metadata.contentType);
               this.setHeader(res, 'X-Cache', 'PEER_HIT');
-              return this.sendResponse(res, HttpStatus.OK, buffer);
+              return this.sendResponse(res, part.status, part.body);
             }
 
             this.logger.log(`[Peer Fetch] ${peer.edgeId} returned 404, trying next`);
@@ -601,9 +613,11 @@ export class EdgeContentController {
       }
 
       const durationSec = (performance.now() - reqStart) / 1000;
-      this.metricsService.bytesServedTotal.inc({ source: 'origin_stream' }, fullBuffer.length);
+      const part = this.responsePart(req, res, fullBuffer);
+      if (!part) return;
+      this.metricsService.bytesServedTotal.inc({ source: 'origin_stream' }, part.body.length);
       this.metricsService.requestDuration.observe(
-        { cache_result: 'origin_fill', status_code: '200' },
+        { cache_result: 'origin_fill', status_code: String(part.status) },
         durationSec,
       );
       this.kafkaService.emitCacheAccess({
@@ -612,13 +626,14 @@ export class EdgeContentController {
         edgeId: this.edgeNodeId,
         region: this.edgeRegion,
         eventType: 'miss',
-        bytesServed: fullBuffer.length,
+        bytesServed: part.body.length,
         downloadLatencyMs: Math.round(performance.now() - reqStart),
         timestamp: new Date().toISOString(),
       });
 
+      if (placement) this.setHeader(res, 'Content-Type', placement.mimeType);
       this.setHeader(res, 'X-Cache', 'MISS');
-      return this.sendResponse(res, HttpStatus.OK, fullBuffer);
+      return this.sendResponse(res, part.status, part.body);
     } catch (error: any) {
       
       this.logger.error(`[Total Failure] ${fileId} v${version}: ${error.message}`);
@@ -630,6 +645,23 @@ export class EdgeContentController {
       
       await this.edgeCacheService.releaseStampedeLock(fileId, versionStr, lockValue);
     }
+  }
+
+  // Slice only the response. Cache fills and service-to-service peer reads stay whole.
+  private responsePart(req: FastifyRequest, res: FastifyReply, body: Buffer) {
+    this.setHeader(res, 'Accept-Ranges', 'bytes');
+    const match = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+    if (!match || (!match[1] && !match[2])) return { status: HttpStatus.OK, body };
+    const size = body.length;
+    const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+    const end = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+    if (start > end || start >= size) {
+      this.setHeader(res, 'Content-Range', `bytes */${size}`);
+      this.sendResponse(res, HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE, Buffer.alloc(0));
+      return;
+    }
+    this.setHeader(res, 'Content-Range', `bytes ${start}-${end}/${size}`);
+    return { status: HttpStatus.PARTIAL_CONTENT, body: body.subarray(start, end + 1) };
   }
 
   @Post(':fileId/purge')
@@ -645,13 +677,13 @@ export class EdgeContentController {
         error: 'Unauthorized: internal service credentials required to purge edge cache',
       });
     }
-    const keys = await this.edgeCacheService.evictFile(fileId);
-    this.logger.log(`[Cache Purged] Evicted file ${fileId} from Edge RAM cache`);
+    await this.edgeCacheService.evictFile(fileId);
+    this.logger.log(`[Cache Purged] Evicted file ${fileId} from edge file cache`);
     return this.sendResponse(res, HttpStatus.OK, {
       success: true,
       edgeNodeId: this.edgeNodeId,
       fileId,
-      message: 'Local RAM cache evicted',
+      message: 'Local file cache evicted',
     });
   }
 

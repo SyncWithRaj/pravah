@@ -288,6 +288,19 @@ describe('EdgeContentController', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('reports the actual cache result and accounts only delivered range bytes', async () => {
+    cache.getBinary.mockResolvedValue(Buffer.from('012345'));
+    const q = signedQuery();
+    const res = makeReply();
+    await controller.getEdgeContent('file-1', 1, q.exp, q.sig, undefined,
+      makeRequest(undefined, 'GET', { range: 'bytes=2-4' }), res as unknown as FastifyReply);
+    expect(res.status).toHaveBeenCalledWith(206);
+    expect(res.header).toHaveBeenCalledWith('Content-Range', 'bytes 2-4/6');
+    expect(res.header).toHaveBeenCalledWith('X-Cache', 'HIT');
+    expect(res.send).toHaveBeenCalledWith(Buffer.from('234'));
+    expect(kafka.emitCacheAccess).toHaveBeenCalledWith(expect.objectContaining({bytesServed:3}));
+  });
+
   it('fills the cache from the nearest healthy peer', async () => {
     const query = signedQuery();
     cache.getBinary.mockResolvedValue(null);
@@ -385,6 +398,30 @@ describe('EdgeContentController', () => {
     );
     expect(res.header).toHaveBeenCalledWith('X-Cache', 'MISS');
     expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('keeps a full origin fill and reports MISS on a suffix range', async () => {
+    const q = signedQuery();
+    cache.getBinary.mockResolvedValue(null);
+    const res = makeReply();
+    await controller.getEdgeContent('file-1', 1, q.exp, q.sig, undefined,
+      makeRequest(undefined, 'GET', { range: 'bytes=-4' }), res as unknown as FastifyReply);
+    expect(res.status).toHaveBeenCalledWith(206);
+    expect(res.header).toHaveBeenCalledWith('X-Cache', 'MISS');
+    expect(res.header).toHaveBeenCalledWith('X-CDN-Edge', NODE_ID);
+    expect(res.header).toHaveBeenCalledWith('Content-Range', 'bytes 7-10/11');
+    expect(res.send).toHaveBeenCalledWith(Buffer.from('data'));
+    expect(cache.cacheFile).toHaveBeenCalledWith('file-1', '1', expect.anything(), Buffer.from('origin-data'));
+  });
+
+  it('rejects an out of bounds range with the representation size', async () => {
+    const q = signedQuery();
+    cache.getBinary.mockResolvedValue(Buffer.from('hello'));
+    const res = makeReply();
+    await controller.getEdgeContent('file-1', 1, q.exp, q.sig, undefined,
+      makeRequest(undefined, 'GET', { range: 'bytes=6-' }), res as unknown as FastifyReply);
+    expect(res.status).toHaveBeenCalledWith(416);
+    expect(res.header).toHaveBeenCalledWith('Content-Range', 'bytes */5');
   });
 
   it('waits for an in-flight cache fill and serves the result', async () => {

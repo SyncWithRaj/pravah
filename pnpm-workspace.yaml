@@ -1,6 +1,7 @@
 packages:
   - 'apps/*'
   - 'libs/*'
+  - 'dashboard'
 
 allowBuilds:
   '@nestjs/core': false

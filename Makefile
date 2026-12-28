@@ -1,4 +1,4 @@
-.PHONY: help start dev stop restart ui seed migrate logs logs-core logs-edge clean build build-all build\:all lint format deploy-core deploy-edge
+.PHONY: help start dev dev-community stop restart ui seed migrate logs logs-core logs-edge clean build build-all build\:all lint format deploy-core deploy-edge
 
 
 # Default target
@@ -9,9 +9,10 @@ help:
 	@echo "Local Development:"
 	@echo "  make start        - One-shot bootstrap: deps, env, docker, migrations, seed & health check"
 	@echo "  make dev          - Start all local containers (Core, Edge, PLG Observability)"
+	@echo "  make dev-community - Start the stack with a separate local Kafka event log"
 	@echo "  make stop         - Stop all running containers"
 	@echo "  make restart      - Restart all running containers"
-	@echo "  make ui           - Launch Testing Playground Web UI (http://localhost:8080)"
+	@echo "  make ui           - Launch Pravah dashboard (http://localhost:8080)"
 	@echo "  make seed         - Seed deterministic Edge nodes & admin in PostgreSQL"
 	@echo "  make migrate      - Run Prisma database migrations"
 	@echo "  make clean        - Stop containers and purge all database & cache volumes"
@@ -20,6 +21,9 @@ help:
 	@echo "  make logs         - Stream real-time logs from all running containers"
 	@echo "  make logs-core    - Stream real-time logs from Core Control Plane"
 	@echo "  make logs-edge    - Stream real-time logs from Edge Node"
+	@echo "  make test-live    - Exercise the local CDN with your video, image and text"
+	@echo "  make test-sizes   - Check size boundaries (optional SIZE_GROUP=20)"
+	@echo "  make test-all-live - Run the size and media suites"
 	@echo ""
 	@echo "Code Quality:"
 	@echo "  make build        - Compile all TypeScript packages in monorepo"
@@ -38,6 +42,9 @@ start:
 dev:
 	docker compose up -d --build
 
+dev-community:
+	REDPANDA_DATA_VOLUME=pravah_redpanda_community docker compose up -d --pull never
+
 stop:
 	docker compose down
 
@@ -45,7 +52,7 @@ restart:
 	docker compose restart
 
 ui:
-	python3 -m http.server 8080 --directory dashboard
+	pnpm --filter dashboard dev
 
 seed:
 	pnpm --filter core exec prisma db push
@@ -86,3 +93,16 @@ deploy-core:
 
 deploy-edge:
 	bash infra/docker/deploy-edge.sh
+
+.PHONY: test-fixtures test-live test-sizes test-all-live
+test-fixtures:
+	node scripts/dev/live/fixtures.mjs
+
+test-live:
+	bash scripts/dev/live.sh media
+
+test-sizes: test-fixtures
+	bash scripts/dev/live.sh sizes
+
+test-all-live: test-fixtures
+	bash scripts/dev/live.sh all

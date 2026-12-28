@@ -155,6 +155,9 @@ jobs:
           - service: edge
             file: infra/docker/Dockerfile.edge
             context: .
+          - service: dashboard
+            file: dashboard/Dockerfile
+            context: .
           - service: nginx-edge
             file: infra/nginx/Dockerfile
             context: infra/nginx

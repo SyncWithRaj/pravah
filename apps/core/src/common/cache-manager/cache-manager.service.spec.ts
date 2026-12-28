@@ -233,6 +233,16 @@ describe('CacheManagerService', () => {
     expect(pipeline.exec).toHaveBeenCalled();
   });
 
+  it.each([-1, 0, 1])(
+    'evicts only past the 500 MiB cache budget (offset %i)',
+    async (delta) => {
+      redis.get.mockResolvedValue(String(500 * 1024 ** 2 + delta));
+      redis.eval.mockResolvedValue(11);
+      await service.cacheFile('budget', '1', metadata, Buffer.alloc(11));
+      expect(redis.eval).toHaveBeenCalledTimes(delta > 0 ? 1 : 0);
+    },
+  );
+
   it('emits cache miss events', () => {
     service.emitCacheMiss('file-1', 12);
 

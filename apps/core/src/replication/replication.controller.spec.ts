@@ -114,6 +114,15 @@ describe('ReplicationController', () => {
     });
   });
 
+  it('serializes the failed file size without losing precision', async () => {
+    service.getFailedJobs.mockResolvedValue([
+      { file: { totalSize: BigInt('9223372036854775807') } },
+    ]);
+    expect(JSON.stringify(await controller.getFailedJobs())).toContain(
+      '"9223372036854775807"',
+    );
+  });
+
   it('requires a replication id before retrying', async () => {
     await expect(controller.retryJob('')).resolves.toEqual({
       success: false,

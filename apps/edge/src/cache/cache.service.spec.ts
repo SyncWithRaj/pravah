@@ -67,6 +67,39 @@ describe('EdgeCacheService - Phase 8C Features', () => {
     } catch {}
   });
 
+  describe('Manual file purge', () => {
+    it('waits for disk cleanup even if the Redis index is already gone', async () => {
+      const dir = path.join(testDiskPath, 'file-1', 'v3');
+      await fs.promises.mkdir(dir, { recursive: true });
+      await fs.promises.writeFile(path.join(dir, 'content.bin'), 'cached');
+      mockRedis.eval.mockResolvedValue(0);
+
+      await service.evictFile('file-1');
+      expect(mockRedis.eval).toHaveBeenCalledWith(
+        expect.any(String), 2, 'file:file-1:keys', 'file:file-1:current',
+      );
+      expect(fs.existsSync(dir)).toBe(false);
+      await expect(service.evictFile('file-1')).resolves.toBeUndefined();
+    });
+
+    it('does not acknowledge failed Redis or disk eviction', async () => {
+      mockRedis.eval.mockRejectedValueOnce(new Error('redis failed'));
+      await expect(service.evictFile('file-1')).rejects.toThrow('redis failed');
+      const remove = jest.spyOn(fs.promises, 'rm')
+        .mockRejectedValueOnce(new Error('disk failed'));
+      try {
+        await expect(service.evictFile('file-1')).rejects.toThrow('disk failed');
+      } finally {
+        remove.mockRestore();
+      }
+    });
+
+    it.each(['', '..', '../outside', 'a/b'])('rejects unsafe file id %s', async id => {
+      await expect(service.evictFile(id)).rejects.toThrow('Invalid file id');
+      expect(mockRedis.eval).not.toHaveBeenCalled();
+    });
+  });
+
   describe('Per-Version Stampede Mutex Lock', () => {
     it('should acquire lock with key format lock:stampede:{fileId}:v{version}', async () => {
       mockRedis.set.mockResolvedValue('OK');
@@ -114,6 +147,32 @@ describe('EdgeCacheService - Phase 8C Features', () => {
       etag: '"etag123"',
       cacheControl: 'public, max-age=31536000, immutable',
     };
+
+    it.each([-1, 0, 1])(
+      'evicts only past the 500 MiB cache budget (offset %i)',
+      async (delta) => {
+        mockRedis.get.mockResolvedValue(String(500 * 1024 ** 2 + delta));
+        mockRedis.eval.mockResolvedValue(11);
+        await service.cacheFile('budget', '1', { ...meta, size: 11 }, Buffer.alloc(11));
+        expect(mockRedis.eval).toHaveBeenCalledTimes(delta > 0 ? 1 : 0);
+      },
+    );
+
+    it.each([-1, 0, 1])(
+      'uses disk starting at the exact threshold (offset %i)',
+      async (delta) => {
+        const size = 1024 + delta;
+        const fileId = 'tier-' + size;
+        await service.cacheFile(fileId, '1', { ...meta, size }, Buffer.alloc(size));
+        expect(mockRedis.pipeline().set).toHaveBeenCalledTimes(delta < 0 ? 1 : 0);
+        const disk = path.join(testDiskPath, fileId, 'v1', 'content.bin');
+        expect(fs.existsSync(disk)).toBe(delta >= 0);
+        expect(mockRedis.pipeline().incrby).toHaveBeenCalledWith(
+          'cache:size',
+          delta < 0 ? size : Math.floor(size / 10),
+        );
+      },
+    );
 
     it('should write large binary to NVMe/Disk filesystem when exceeding threshold', async () => {
       const largePayload = Buffer.alloc(5000, 'A'); // 5KB > 1KB threshold

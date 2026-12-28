@@ -7,7 +7,7 @@ import {
   Param,
   UseGuards,
 } from '@nestjs/common';
-import { MessagePattern, Payload } from '@nestjs/microservices';
+import { EventPattern, MessagePattern, Payload } from '@nestjs/microservices';
 import { ReplicationService } from './replication.service';
 import { UnifiedAuthGuard, RolesGuard, Roles } from '../auth';
 import { Role } from '@prisma/client';
@@ -30,7 +30,7 @@ export class ReplicationController {
     return this.processFileEvent(message);
   }
 
-  @MessagePattern('edge.health_changed')
+  @EventPattern('edge.health_changed')
   async handleEdgeHealthChanged(@Payload() message: unknown) {
     let edgeId: string | undefined;
     let newStatus: string | undefined;
@@ -121,7 +121,12 @@ export class ReplicationController {
     const failedJobs = await this.replicationService.getFailedJobs();
     return {
       total: failedJobs.length,
-      jobs: failedJobs,
+      jobs: failedJobs.map((job) => ({
+        ...job,
+        ...(job.file && {
+          file: { ...job.file, totalSize: job.file.totalSize.toString() },
+        }),
+      })),
     };
   }
 

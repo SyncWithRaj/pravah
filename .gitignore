@@ -49,3 +49,6 @@ crash.*.log
 *.pem
 
 temp/
+
+# Local live-test media and generated boundary fixtures
+/testing files/

@@ -1,5 +1,7 @@
 import {
   Controller,
+  ServiceUnavailableException,
+  Header,
   Get,
   Param,
   Res,
@@ -15,7 +17,10 @@ import { User } from '@prisma/client';
 import { RoutingService } from '../common/routing/routing.service';
 import { trace } from '@opentelemetry/api';
 import { ConfigService } from '@nestjs/config';
-import { signEdgeUrl } from '../common/security/edge-url.util';
+import {
+  signEdgeSegmentUrl,
+  signEdgeUrl,
+} from '../common/security/edge-url.util';
 
 @UseGuards(UnifiedAuthGuard)
 @Controller('download')
@@ -27,6 +32,7 @@ export class DownloadController {
   ) {}
 
   private applyHeaders(res: Response, result: DownloadResult, isRange = false) {
+    if (result.cacheStatus) res.setHeader('X-Cache', result.cacheStatus);
     if (result.etag) res.setHeader('ETag', result.etag);
     if (result.cacheControl)
       res.setHeader('Cache-Control', result.cacheControl);
@@ -121,6 +127,37 @@ export class DownloadController {
     this.applyHeaders(res, result, !!rangeHeader);
     res.status(rangeHeader ? 206 : 200);
     result.stream!.pipe(res);
+  }
+
+  @Get(':fileId/hls')
+  @Header('Cache-Control', 'private, no-store')
+  async getHlsMaster(
+    @CurrentUser() user: Omit<User, 'passwordHash'>,
+    @Param('fileId') fileId: string,
+    @Req() req: Request,
+  ) {
+    const version = await this.downloadService.getCurrentVersion(
+      user.id,
+      fileId,
+    );
+    const route = this.routingService.selectBestEdge(
+      req.headers['x-test-client-region'] as string,
+    );
+    if (!route) throw new ServiceUnavailableException('No eligible edge');
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const { query } = signEdgeSegmentUrl(
+      fileId,
+      version,
+      'master.m3u8',
+      exp,
+      this.configService.getOrThrow<string>('EDGE_URL_SIGNING_SECRET'),
+    );
+    return {
+      url: `${route.edge.endpointUrl}/edge/content/${fileId}/hls/master.m3u8?v=${version}&${query}`,
+      edgeId: route.edge.id,
+      version,
+      exp,
+    };
   }
 
   @Get(':fileId/signed')

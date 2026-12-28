@@ -31,6 +31,7 @@ async function bootstrap() {
     origin: '*',
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     exposedHeaders: [
+      'X-Cache',
       'X-CDN-Edge',
       'X-CDN-Region',
       'X-CDN-Distance-Km',

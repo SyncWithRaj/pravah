@@ -105,6 +105,19 @@ describe('MetadataService', () => {
       });
     });
 
+    it('selects only node and state for the admin catalog', async () => {
+      prisma.file.findMany.mockResolvedValue([]);
+      await service.findAll('owner', {}, true);
+      expect(prisma.file.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { ownerId: 'owner' },
+          include: expect.objectContaining({
+            replications: { select: { edgeNodeId: true, status: true } },
+          }) as unknown,
+        }),
+      );
+    });
+
     it('applies default pagination', async () => {
       prisma.file.findMany.mockResolvedValue([]);
       prisma.file.count.mockResolvedValue(0);
@@ -299,13 +312,17 @@ describe('MetadataService', () => {
       prisma.file.findUnique.mockResolvedValue({
         ownerId: 'user-1',
         mimeType: 'text/plain',
-        currentVersion: { checksum: 'checksum-1', size: BigInt(9) },
+        currentVersion: {
+          versionNumber: 2,
+          checksum: 'checksum-1',
+          size: BigInt(9),
+        },
       });
 
       await expect(service.findInternalFile('file-1')).resolves.toEqual({
         ownerId: 'user-1',
         mimeType: 'text/plain',
-        currentVersion: { checksum: 'checksum-1', size: '9' },
+        currentVersion: { versionNumber: 2, checksum: 'checksum-1', size: '9' },
       });
     });
 

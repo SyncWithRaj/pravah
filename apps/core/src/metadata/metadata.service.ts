@@ -19,7 +19,11 @@ export class MetadataService {
     private readonly kafkaService: KafkaService,
   ) {}
 
-  async findAll(userId: string, query: GetFilesQueryDto) {
+  async findAll(
+    userId: string,
+    query: GetFilesQueryDto,
+    includeReplicas = false,
+  ) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
     const skip = (page - 1) * limit;
@@ -31,6 +35,9 @@ export class MetadataService {
         take: limit,
         orderBy: { createdAt: 'desc' },
         include: {
+          ...(includeReplicas && {
+            replications: { select: { edgeNodeId: true, status: true } },
+          }),
           currentVersion: {
             select: { versionNumber: true, size: true, createdAt: true },
           },
@@ -196,6 +203,7 @@ export class MetadataService {
       mimeType: file.mimeType,
       currentVersion: file.currentVersion
         ? {
+            versionNumber: file.currentVersion.versionNumber,
             checksum: file.currentVersion.checksum,
             size: file.currentVersion.size.toString(),
           }
