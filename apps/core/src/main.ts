@@ -1,4 +1,5 @@
 import './tracer';
+import { setupSwagger } from './openapi/swagger';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { MicroserviceOptions, Transport } from '@nestjs/microservices';
@@ -46,7 +47,9 @@ async function bootstrap() {
     ],
   });
 
-  app.setGlobalPrefix('api/v1');
+  const prefix = 'api/v1';
+  app.setGlobalPrefix(prefix);
+  setupSwagger(app, prefix);
 
   const saslConfig = getKafkaSaslConfig(
     process.env.KAFKA_SASL_USERNAME,

@@ -2,6 +2,10 @@
 
 Core owns identities, file metadata, versions, routing and job state. Run `make start` from the repository root for the [development stack](../../docs/deployment.md). Check `http://localhost:3000/api/v1/health` for liveness. The [API reference](../../docs/api-reference.md) lists paths relative to `/api/v1`.
 
+## Interactive documentation
+
+Open [Swagger UI](http://localhost:3000/api/docs) on a development server. Follow the [API walkthrough](../../docs/api-reference.md#swagger-ui) for authentication and configuration. The official `@nestjs/swagger` module serves the UI and scans Nest routes. The [document builder](src/openapi/document.ts) selects public operations, reads guards and roles, and documents binary uploads and response formats. Login and registration use decorated DTOs. Keep explicit schemas in sync with the other handlers.
+
 ## Follow a request
 
 | Stage | Code | What to check |
