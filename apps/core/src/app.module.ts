@@ -1,3 +1,4 @@
+import { validateConfig } from './common/security/production-config';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
@@ -26,6 +27,7 @@ import { RateLimitGuard } from './common/guards/rate-limit.guard';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      validate: validateConfig,
       envFilePath: '../../.env',
     }),
 
