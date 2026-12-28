@@ -76,7 +76,7 @@ describe('EdgeCacheService - Phase 8C Features', () => {
 
       await service.evictFile('file-1');
       expect(mockRedis.eval).toHaveBeenCalledWith(
-        expect.any(String), 2, 'file:file-1:keys', 'file:file-1:current',
+        expect.any(String), 3, 'file:file-1:keys', 'file:file-1:current', 'hls2:file-1:keys',
       );
       expect(fs.existsSync(dir)).toBe(false);
       await expect(service.evictFile('file-1')).resolves.toBeUndefined();

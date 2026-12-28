@@ -1,3 +1,5 @@
+import { CacheManagerService } from './cache-manager.service';
+import { Interval } from '@nestjs/schedule';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -11,15 +13,33 @@ export class EdgePurgeService {
   constructor(
     private readonly health: HealthCheckService,
     private readonly config: ConfigService,
+    private readonly cache: CacheManagerService,
   ) {}
 
   async purge(fileId: string) {
     // Include unhealthy nodes too. A missed heartbeat doesn't prove eviction.
     return Promise.all(
-      this.health.getAllNodes().map(async (node) => ({
-        edgeId: node.id,
-        confirmed: await this.purgeNode(node, fileId),
-      })),
+      this.health.getAllNodes().map(async (node) => {
+        const confirmed = await this.purgeNode(node, fileId);
+        if (!confirmed) await this.cache.deferPurge(node.id, fileId);
+        return { edgeId: node.id, confirmed };
+      }),
+    );
+  }
+
+  @Interval(10000)
+  async retryPending() {
+    const nodes = this.health.getAllNodes();
+    await Promise.all(
+      (await this.cache.duePurges()).map(async (key) => {
+        const [edgeId, fileId] = JSON.parse(key) as [string, string];
+        const node = nodes.find((entry) => entry.id === edgeId);
+        if (node && (await this.purgeNode(node, fileId))) {
+          await this.cache.acknowledgePurge(key);
+        } else {
+          await this.cache.deferPurge(edgeId, fileId);
+        }
+      }),
     );
   }
 

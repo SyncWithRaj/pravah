@@ -11,6 +11,6 @@ import { AuthModule } from '../../auth/auth.module';
   imports: [ConfigModule, KafkaModule, HealthCheckModule, AuthModule],
   controllers: [CacheManagerController],
   providers: [CacheManagerService, EdgePurgeService],
-  exports: [CacheManagerService],
+  exports: [CacheManagerService, EdgePurgeService],
 })
 export class CacheManagerModule {}

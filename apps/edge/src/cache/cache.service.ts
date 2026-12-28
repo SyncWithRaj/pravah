@@ -335,6 +335,10 @@ export class EdgeCacheService implements OnModuleInit, OnModuleDestroy {
     // disk-backed files at one tenth of their size in cacheFile().
     const count = await this.redis.eval(
       `
+        for _, key in ipairs(redis.call('SMEMBERS', KEYS[3])) do
+          redis.call('UNLINK', key)
+        end
+        redis.call('DEL', KEYS[3])
         local versions = redis.call('SMEMBERS', KEYS[1])
         local freed = 0
         for _, base in ipairs(versions) do
@@ -354,9 +358,10 @@ export class EdgeCacheService implements OnModuleInit, OnModuleDestroy {
         redis.call('DEL', KEYS[1], KEYS[2])
         return #versions
       `,
-      2,
+      3,
       `file:${fileId}:keys`,
       `file:${fileId}:current`,
+      `hls2:${fileId}:keys`,
     );
 
     // Also retry disk cleanup if an earlier attempt already removed the index.
@@ -399,7 +404,7 @@ export class EdgeCacheService implements OnModuleInit, OnModuleDestroy {
         // Fallback to Redis RAM
       }
     }
-    return this.redis.getBuffer(`hls:${fileId}:${version}:${subpath}`);
+    return this.redis.getBuffer(`hls2:${fileId}:${version}:${subpath}`);
   }
 
   async cacheHlsContent(
@@ -431,11 +436,16 @@ export class EdgeCacheService implements OnModuleInit, OnModuleDestroy {
       await fs.promises.writeFile(diskFile, buffer);
     }
 
-    await this.redis.set(
-      `hls:${fileId}:${version}:${subpath}`,
-      buffer,
-      'EX',
-      ttlSeconds,
+    // Index both playlists and segments, including HLS-only cache fills.
+    await this.redis.eval(
+      `
+        redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+        redis.call('SADD', KEYS[2], KEYS[1])
+        if redis.call('TTL', KEYS[2]) < tonumber(ARGV[2]) then
+          redis.call('EXPIRE', KEYS[2], ARGV[2])
+        end
+      `,
+      2, `hls2:${fileId}:${version}:${subpath}`, `hls2:${fileId}:keys`, buffer, ttlSeconds,
     );
   }
 }

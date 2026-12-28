@@ -58,6 +58,43 @@ export class CacheManagerService implements OnModuleInit, OnModuleDestroy {
     await this.redis.quit();
   }
 
+  // Persist failed deliveries independently of a Core process restart.
+  async deferPurge(edgeId: string, fileId: string) {
+    await this.redis.zadd(
+      'purge:pending',
+      Date.now() + 10000,
+      JSON.stringify([edgeId, fileId]),
+    );
+  }
+
+  async duePurges() {
+    return this.redis.zrangebyscore(
+      'purge:pending',
+      0,
+      Date.now(),
+      'LIMIT',
+      0,
+      10,
+    );
+  }
+
+  async acknowledgePurge(key: string) {
+    // A concurrent failure can move the same member into the future.
+    await this.redis.eval(
+      `
+      local score = redis.call('ZSCORE', KEYS[1], ARGV[1])
+      if score and tonumber(score) <= tonumber(ARGV[2]) then
+        return redis.call('ZREM', KEYS[1], ARGV[1])
+      end
+      return 0
+    `,
+      1,
+      'purge:pending',
+      key,
+      Date.now(),
+    );
+  }
+
   async setCurrentVersion(fileId: string, version: string): Promise<void> {
     await this.redis.set(`file:${fileId}:current`, version);
   }
@@ -281,6 +318,14 @@ export class CacheManagerService implements OnModuleInit, OnModuleDestroy {
 
   async evictFile(fileId: string): Promise<void> {
     const setKey = `file:${fileId}:keys`;
+    await this.redis.eval(
+      `for _, key in ipairs(redis.call('SMEMBERS', KEYS[1])) do
+        redis.call('UNLINK', key)
+      end
+      redis.call('DEL', KEYS[1])`,
+      1,
+      `hls2:${fileId}:keys`,
+    );
     const versionKeys = await this.redis.smembers(setKey);
 
     if (!versionKeys || versionKeys.length === 0) {
@@ -318,7 +363,7 @@ export class CacheManagerService implements OnModuleInit, OnModuleDestroy {
     version: string,
     subpath: string,
   ): Promise<Buffer | null> {
-    return this.redis.getBuffer(`hls:${fileId}:${version}:${subpath}`);
+    return this.redis.getBuffer(`hls2:${fileId}:${version}:${subpath}`);
   }
 
   async cacheHlsContent(
@@ -328,10 +373,19 @@ export class CacheManagerService implements OnModuleInit, OnModuleDestroy {
     buffer: Buffer,
     ttlSeconds: number = 86400,
   ): Promise<void> {
-    await this.redis.set(
-      `hls:${fileId}:${version}:${subpath}`,
+    // Index both playlists and segments, including HLS-only cache fills.
+    await this.redis.eval(
+      `
+        redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+        redis.call('SADD', KEYS[2], KEYS[1])
+        if redis.call('TTL', KEYS[2]) < tonumber(ARGV[2]) then
+          redis.call('EXPIRE', KEYS[2], ARGV[2])
+        end
+      `,
+      2,
+      `hls2:${fileId}:${version}:${subpath}`,
+      `hls2:${fileId}:keys`,
       buffer,
-      'EX',
       ttlSeconds,
     );
   }

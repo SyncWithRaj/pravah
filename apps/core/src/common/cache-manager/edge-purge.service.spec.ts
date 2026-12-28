@@ -1,3 +1,4 @@
+import { CacheManagerService } from './cache-manager.service';
 import { ConfigService } from '@nestjs/config';
 import { HealthCheckService } from '../health-check/health-check.service';
 import { verifyServiceSignature } from '../security/service-hmac.util';
@@ -12,6 +13,28 @@ describe('EdgePurgeService', () => {
         endpointUrl: 'http://' + id + ':3001',
       })),
   } as unknown as HealthCheckService;
+  const cache = {
+    deferPurge: jest.fn(),
+    duePurges: jest.fn(),
+    acknowledgePurge: jest.fn(),
+  };
+  it('retries only the failed edge and removes the pending entry after acknowledgement', async () => {
+    const key = JSON.stringify(['west', 'file-1']);
+    cache.duePurges.mockResolvedValue([key]);
+    const send = jest
+      .spyOn(global, 'fetch')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(
+        Response.json({ success: true, edgeNodeId: 'west', fileId: 'file-1' }),
+      );
+    const service = create('');
+    await service.retryPending();
+    expect(cache.deferPurge).toHaveBeenCalledWith('west', 'file-1');
+    expect(cache.acknowledgePurge).not.toHaveBeenCalled();
+    await service.retryPending();
+    expect(cache.acknowledgePurge).toHaveBeenCalledWith(key);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
   const create = (origins?: string) =>
     new EdgePurgeService(
       health,
@@ -19,6 +42,7 @@ describe('EdgePurgeService', () => {
         INTERNAL_SERVICE_SECRET: secret,
         EDGE_PURGE_ORIGINS: origins,
       }),
+      cache as unknown as CacheManagerService,
     );
 
   afterEach(() => jest.restoreAllMocks());

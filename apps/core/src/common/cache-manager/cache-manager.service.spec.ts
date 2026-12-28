@@ -279,14 +279,16 @@ describe('CacheManagerService', () => {
     await expect(
       service.getHlsContent('file-1', 'v1', 'master.m3u8'),
     ).resolves.toBe(buffer);
-    expect(redis.getBuffer).toHaveBeenCalledWith('hls:file-1:v1:master.m3u8');
+    expect(redis.getBuffer).toHaveBeenCalledWith('hls2:file-1:v1:master.m3u8');
 
     await service.cacheHlsContent('file-1', 'v1', 'master.m3u8', buffer, 60);
 
-    expect(redis.set).toHaveBeenCalledWith(
-      'hls:file-1:v1:master.m3u8',
+    expect(redis.eval).toHaveBeenCalledWith(
+      expect.stringContaining('SADD'),
+      2,
+      'hls2:file-1:v1:master.m3u8',
+      'hls2:file-1:keys',
       buffer,
-      'EX',
       60,
     );
   });
