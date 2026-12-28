@@ -9,12 +9,14 @@ WORKDIR /app
 # Copy root configurations
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
-# Copy the edge app source code
-COPY apps/edge ./apps/edge
+# Cache the dependency layer independently of application changes
+COPY apps/edge/package.json ./apps/edge/
 
 # Install ALL dependencies with persistent BuildKit cache mount
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts
+
+COPY apps/edge ./apps/edge
 
 # Build the Edge app from its own directory
 WORKDIR /app/apps/edge

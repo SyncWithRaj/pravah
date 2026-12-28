@@ -10,6 +10,8 @@ RUN mkdir -p /var/cache/nginx/edge_segments \
 RUN rm -f /etc/nginx/conf.d/default.conf
 
 # Copy tuned configurations
+ARG UPSTREAM_CONFIG=local-upstream.conf
+COPY ${UPSTREAM_CONFIG} /etc/nginx/upstream.conf
 COPY nginx.conf /etc/nginx/nginx.conf
 COPY conf.d/edge.conf /etc/nginx/conf.d/edge.conf
 

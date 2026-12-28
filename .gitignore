@@ -52,3 +52,13 @@ temp/
 
 # Local live-test media and generated boundary fixtures
 /testing files/
+
+# Local overrides and browser traces
+.env.*
+!.env.example
+!.env.*.example
+**/playwright-report/
+**/test-results/
+
+# Private local session checkpoint
+/SESSION_HANDOFF.md

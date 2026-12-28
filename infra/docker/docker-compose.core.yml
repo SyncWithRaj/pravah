@@ -1,11 +1,17 @@
 services:
   # 1. PostgreSQL (Metadata & Edge Node Registry)
   postgres:
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 15s
     image: postgres:16-alpine
     container_name: pravah-postgres
     restart: always
     ports:
-      - "5432:5432"
+      - "${PRAVAH_BIND:-127.0.0.1}:5432:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-admin_postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_password}
@@ -17,6 +23,14 @@ services:
 
   # 2. Redis (Core State, BullMQ Replication Queue & Heartbeats)
   redis:
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli -a "$$REDIS_PASSWORD" ping | grep PONG']
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 15s
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
     image: redis:7-alpine
     container_name: pravah-redis
     restart: always
@@ -128,11 +142,11 @@ services:
     user: "0:0"
     command: server /data --console-address ":9001"
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "${PRAVAH_BIND:-127.0.0.1}:9000:9000"
+      - "${PRAVAH_BIND:-127.0.0.1}:9001:9001"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-admin_minio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio_password}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-${MINIO_ACCESS_KEY:-admin_minio}}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-${MINIO_SECRET_KEY:-minio_password}}
     volumes:
       - minio_data:/data
     networks:
@@ -140,6 +154,12 @@ services:
 
   # 5. Pravah Core Application (Control Plane)
   core-app:
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:$$PORT/api/v1/health']
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 15s
     build:
       context: ../..
       dockerfile: infra/docker/Dockerfile.core
@@ -147,7 +167,7 @@ services:
     container_name: pravah-core
     restart: always
     ports:
-      - "3000:3000"
+      - "${PRAVAH_BIND:-127.0.0.1}:3000:3000"
     environment:
       - PORT=3000
       - DATABASE_URL=postgresql://${POSTGRES_USER:-admin_postgres}:${POSTGRES_PASSWORD:-postgres_password}@postgres:5432/${POSTGRES_DB:-pravah_db}?schema=public
@@ -169,13 +189,13 @@ services:
       - ../../.env
     depends_on:
       postgres:
-        condition: service_started
+        condition: service_healthy
       minio:
         condition: service_started
       redpanda:
         condition: service_started
       redis:
-        condition: service_started
+        condition: service_healthy
       jaeger:
         condition: service_started
       kafka-init:
@@ -189,7 +209,7 @@ services:
     container_name: pravah-prometheus
     restart: always
     ports:
-      - "9090:9090"
+      - "${PRAVAH_BIND:-127.0.0.1}:9090:9090"
     volumes:
       - ../../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     networks:
@@ -201,7 +221,7 @@ services:
     container_name: pravah-loki
     restart: always
     ports:
-      - "3100:3100"
+      - "${PRAVAH_BIND:-127.0.0.1}:3100:3100"
     volumes:
       - ../../observability/loki-config.yml:/etc/loki/local-config.yaml:ro
     networks:
@@ -227,11 +247,12 @@ services:
     container_name: pravah-grafana
     restart: always
     ports:
-      - "3002:3000"
+      - "${PRAVAH_BIND:-127.0.0.1}:3002:3000"
     environment:
       - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
       - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_USERS_DEFAULT_THEME=dark
     volumes:
       - ../../observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
       - ../../observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
@@ -248,9 +269,9 @@ services:
     container_name: pravah-jaeger
     restart: always
     ports:
-      - "16686:16686"
-      - "4317:4317"
-      - "4318:4318"
+      - "${PRAVAH_BIND:-127.0.0.1}:16686:16686"
+      - "${PRAVAH_BIND:-127.0.0.1}:4317:4317"
+      - "${PRAVAH_BIND:-127.0.0.1}:4318:4318"
     environment:
       - COLLECTOR_OTLP_ENABLED=true
     networks:
@@ -268,7 +289,7 @@ services:
     container_name: pravah-dashboard
     restart: always
     ports:
-      - "8080:80"
+      - "${PRAVAH_BIND:-127.0.0.1}:8080:80"
     networks:
       - pravah-net
 

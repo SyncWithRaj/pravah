@@ -3,6 +3,7 @@ apiVersion: 1
 datasources:
   # 1. Prometheus Metrics Data Source
   - name: Prometheus
+    uid: Prometheus
     type: prometheus
     access: proxy
     url: http://prometheus:9090
@@ -11,6 +12,7 @@ datasources:
 
   # 2. Loki Log Data Source
   - name: Loki
+    uid: Loki
     type: loki
     access: proxy
     url: http://loki:3100

@@ -25,6 +25,5 @@ dashboard/dist
 dashboard/.env*
 dashboard/test-results
 dashboard/playwright-report
-dashboard-legacy
 
 testing files/

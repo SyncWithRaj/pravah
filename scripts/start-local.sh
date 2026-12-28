@@ -44,7 +44,7 @@ log_info "Step 1/7: Checking prerequisites..."
 
 # 1.1 Node.js
 if ! command -v node >/dev/null 2>&1; then
-  log_err "Node.js is not installed. Please install Node.js v20+ (recommended: v22)."
+  log_err "Node.js is not installed. Please install Node.js 24."
   exit 1
 fi
 NODE_VER=$(node -v | sed 's/v//')
@@ -54,9 +54,9 @@ log_ok "Node.js detected (v${NODE_VER})"
 if ! command -v pnpm >/dev/null 2>&1; then
   log_warn "pnpm not found. Attempting to enable via corepack or npm..."
   if command -v corepack >/dev/null 2>&1; then
-    corepack enable && corepack prepare pnpm@latest --activate
+    corepack enable && corepack prepare pnpm@12.21.0 --activate
   else
-    npm install -g pnpm
+    npm install -g pnpm@12.21.0
   fi
 fi
 PNPM_VER=$(pnpm -v)
@@ -97,7 +97,7 @@ generate_secret() {
 
 if [ ! -f .env ]; then
   log_info "Creating .env from .env.example with secure random credentials..."
-  cp .env.example .env
+  (umask 077 && cp .env.example .env)
 
   # Generate secrets
   PG_PW=$(generate_secret 16)
@@ -121,29 +121,23 @@ if [ ! -f .env ]; then
   sed -i "s|^KAFKA_SASL_PASSWORD=.*|KAFKA_SASL_PASSWORD=${KAFKA_SASL_PW}|" .env
   sed -i "s|^KAFKA_EDGE_SASL_PASSWORD=.*|KAFKA_EDGE_SASL_PASSWORD=${KAFKA_EDGE_PW}|" .env
 
-  # Add local host DATABASE_URL for Prisma migrations
-  if ! grep -q "^DATABASE_URL=" .env; then
-    echo "DATABASE_URL=postgresql://admin_postgres:${PG_PW}@localhost:5432/pravah_db?schema=public" >> .env
-  fi
+  sed -i "s|^DATABASE_URL=.*|DATABASE_URL=postgresql://admin_postgres:${PG_PW}@localhost:5432/pravah_db?schema=public|" .env
+  sed -i "s|^MINIO_SECRET_KEY=.*|MINIO_SECRET_KEY=$(generate_secret 24)|" .env
+  sed -i "s|^GRAFANA_PASSWORD=.*|GRAFANA_PASSWORD=$(generate_secret 16)|" .env
 
   log_ok ".env generated with fresh cryptographic secrets"
 else
   log_ok ".env file exists"
 fi
 
-# Ensure DATABASE_URL exists in .env for local host prisma commands
-if ! grep -q "^DATABASE_URL=" .env; then
-  PG_USER=$(grep "^POSTGRES_USER=" .env | cut -d= -f2 || echo "admin_postgres")
-  PG_PASS=$(grep "^POSTGRES_PASSWORD=" .env | cut -d= -f2 || echo "postgres_password")
-  PG_DB=$(grep "^POSTGRES_DB=" .env | cut -d= -f2 || echo "pravah_db")
-  echo "DATABASE_URL=postgresql://${PG_USER}:${PG_PASS}@localhost:5432/${PG_DB}?schema=public" >> .env
+if ! grep -Eq "^NODE_ENV=[\"']?development[\"']?$" .env || [[ "${NODE_ENV:-development}" != development ]]; then
+  log_err 'make start is only for local NODE_ENV=development installations.'
+  exit 1
 fi
-
-# ------------------------------------------------------------------------------
 # STEP 3: Install Node.js Dependencies
 # ------------------------------------------------------------------------------
 log_info "Step 3/7: Installing monorepo dependencies with pnpm..."
-pnpm install --frozen-lockfile=false
+pnpm install --frozen-lockfile
 
 log_info "Generating Prisma Client..."
 pnpm --filter core exec prisma generate
@@ -153,109 +147,37 @@ log_ok "Dependencies installed and Prisma Client generated"
 # STEP 4: Start Docker Infrastructure & Microservices
 # ------------------------------------------------------------------------------
 log_info "Step 4/7: Building and launching Docker Compose stack..."
-docker compose up -d --build
+# Core loads the edge registry once at startup. Seed before starting workers.
+docker compose up -d --wait postgres redis edge-redis minio redpanda
+docker compose build core-app edge-app dashboard edge-proxy
+log_info "Step 5/7: Syncing the development schema and seeding missing records..."
+docker compose run --rm --no-deps core-app pnpm --filter core exec prisma db push
+docker compose run --rm --no-deps core-app pnpm --filter core exec prisma db seed
+docker compose up -d --no-build
 
 # ------------------------------------------------------------------------------
 # STEP 5: Health Readiness & Bootstrap Polling
 # ------------------------------------------------------------------------------
-log_info "Step 5/7: Waiting for services to become healthy..."
 
-# 5.1 Wait for PostgreSQL
-echo -n "  Waiting for PostgreSQL (port 5432)... "
-MAX_RETRIES=30
-RETRIES=0
-until docker exec pravah-postgres pg_isready -U admin_postgres >/dev/null 2>&1 || [ $RETRIES -eq $MAX_RETRIES ]; do
-  sleep 2
-  RETRIES=$((RETRIES + 1))
+
+log_info "Step 6/7: Verifying health endpoints..."
+for endpoint in 3000/api/v1/health 3001/health 4001/health 5001/health 8000/healthz 8000/health 9000/minio/health/live 8080/ 3100/ready 3002/api/health 9090/-/ready 16686/; do
+  curl --retry 45 --retry-delay 2 --retry-all-errors --max-time 5 -fsS "http://127.0.0.1:$endpoint" -o /dev/null 2>/dev/null || {
+    log_err "Readiness failed at $endpoint. Inspect docker compose ps -a and docker compose logs."
+    exit 1
+  }
 done
-if [ $RETRIES -eq $MAX_RETRIES ]; then
-  log_err "\nPostgreSQL failed to become ready within timeout."
-  docker logs pravah-postgres --tail 30
-  exit 1
-fi
-echo -e "${GREEN}Ready!${RESET}"
 
-# 5.2 Wait for Kafka SASL Init Container
-echo -n "  Waiting for Kafka SASL provisioner (pravah-kafka-init)... "
-RETRIES=0
-MAX_RETRIES=45
-until [ "$(docker inspect -f '{{.State.Status}}' pravah-kafka-init 2>/dev/null)" == "exited" ] || [ $RETRIES -eq $MAX_RETRIES ]; do
-  sleep 2
-  RETRIES=$((RETRIES + 1))
-done
-INIT_EXIT=$(docker inspect -f '{{.State.ExitCode}}' pravah-kafka-init 2>/dev/null || echo "1")
-if [ "$INIT_EXIT" != "0" ]; then
-  log_err "\nKafka SASL provisioner failed."
-  docker logs pravah-kafka-init
-  exit 1
-fi
-echo -e "${GREEN}Provisioned (Exit Code 0)!${RESET}"
-
-# 5.3 Wait for Pravah Core API (port 3000)
-echo -n "  Waiting for Pravah Core Control Plane (http://localhost:3000/api/v1/health)... "
-RETRIES=0
-MAX_RETRIES=45
-until curl -sf http://localhost:3000/api/v1/health >/dev/null 2>&1 || [ $RETRIES -eq $MAX_RETRIES ]; do
-  sleep 2
-  RETRIES=$((RETRIES + 1))
-done
-if [ $RETRIES -eq $MAX_RETRIES ]; then
-  log_err "\nPravah Core failed to respond."
-  docker logs pravah-core --tail 40
-  exit 1
-fi
-echo -e "${GREEN}Online!${RESET}"
-
-# 5.4 Wait for MinIO (port 9000)
-echo -n "  Waiting for MinIO Object Storage (port 9000)... "
-RETRIES=0
-MAX_RETRIES=30
-until curl -sf http://localhost:9000/minio/health/live >/dev/null 2>&1 || [ $RETRIES -eq $MAX_RETRIES ]; do
-  sleep 2
-  RETRIES=$((RETRIES + 1))
-done
-if [ $RETRIES -eq $MAX_RETRIES ]; then
-  log_err "\nMinIO failed to respond."
-  docker logs pravah-minio --tail 30
-  exit 1
-fi
-echo -e "${GREEN}Online!${RESET}"
-
-# 5.5 Wait for Edge Proxy (port 8000)
-echo -n "  Waiting for Edge Proxy Gateway (http://localhost:8000)... "
-RETRIES=0
-MAX_RETRIES=30
-until curl -sf http://localhost:8000 >/dev/null 2>&1 || [ $RETRIES -eq $MAX_RETRIES ]; do
-  sleep 2
-  RETRIES=$((RETRIES + 1))
-done
-echo -e "${GREEN}Online!${RESET}"
-
-# ------------------------------------------------------------------------------
-# STEP 6: Apply Database Schema & Seed
-# ------------------------------------------------------------------------------
-log_info "Step 6/7: Syncing database schema and seeding edge nodes..."
-
-# Apply schema directly to postgres container
-docker exec pravah-core pnpm --filter core exec prisma db push --skip-generate >/dev/null 2>&1 || \
-pnpm --filter core exec prisma db push
-
-# Seed deterministic edge nodes (Mumbai, Virginia, Frankfurt) & test users
-docker exec pravah-core pnpm --filter core exec prisma db seed >/dev/null 2>&1 || \
-pnpm --filter core exec prisma db seed
-
-log_ok "Database schema synchronized and Edge Nodes seeded"
-
-# ------------------------------------------------------------------------------
 # STEP 7: Smoke Check & Service Map
 # ------------------------------------------------------------------------------
 log_info "Step 7/7: Performing smoke test verification..."
 
-HEALTH_JSON=$(curl -sf http://localhost:3000/api/v1/health || echo "{}")
+HEALTH_JSON=$(curl -sf http://localhost:3000/api/v1/health)
 if echo "$HEALTH_JSON" | grep -q '"status":"ok"'; then
   log_ok "Health probe verified: ${HEALTH_JSON}"
 else
-  log_warn "Health check responded with unexpected payload: ${HEALTH_JSON}"
+  log_err "Unexpected health payload"
+  exit 1
 fi
 
 echo ""
@@ -270,7 +192,7 @@ echo -e "  • ${CYAN}Edge Proxy (Mumbai):${RESET}      http://localhost:8000 (d
 echo -e "  • ${CYAN}Edge Node (Virginia):${RESET}     http://localhost:4001"
 echo -e "  • ${CYAN}Edge Node (Frankfurt):${RESET}    http://localhost:5001"
 echo -e "  • ${CYAN}MinIO S3 Console:${RESET}         http://localhost:9001"
-echo -e "  • ${CYAN}Grafana Monitoring:${RESET}       http://localhost:3002 (admin/admin)"
+echo -e "  • ${CYAN}Grafana Monitoring:${RESET}       http://localhost:3002 (admin, see GRAFANA_PASSWORD in .env)"
 echo -e "  • ${CYAN}Jaeger Distributed Traces:${RESET}http://localhost:16686"
 echo -e "  • ${CYAN}Prometheus Metrics:${RESET}       http://localhost:9090"
 echo ""

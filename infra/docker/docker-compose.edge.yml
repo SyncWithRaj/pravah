@@ -1,6 +1,14 @@
 services:
   # 1. Local Edge Redis (In-Memory RAM Cache for Sub-10ms Delivery)
   edge-redis:
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli -a "$$REDIS_PASSWORD" ping | grep PONG']
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 15s
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
     image: redis:7-alpine
     container_name: pravah-edge-redis
     restart: always
@@ -12,6 +20,12 @@ services:
 
   # 2. Pravah Edge Node Service (Data Plane)
   edge-app:
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:$$PORT/health']
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 15s
     build:
       context: ../..
       dockerfile: infra/docker/Dockerfile.edge
@@ -19,18 +33,17 @@ services:
     container_name: pravah-edge
     restart: always
     ports:
-      - "8000:80"
-      - "3001:3001"
+      - "${PRAVAH_BIND:-127.0.0.1}:3001:3001"
     environment:
       - PORT=3001
       - EDGE_NODE_ID=${EDGE_NODE_ID:-edge-node-01}
       - EDGE_REGION=${EDGE_REGION:-ap-south-1}
-      - REDIS_HOST=${REDIS_HOST:-edge-redis}
-      - REDIS_PORT=${REDIS_PORT:-6379}
-      - CORE_API_URL=${CORE_API_URL:-http://core-app:3000}
-      - KAFKA_BROKERS=${KAFKA_BROKERS:-redpanda:9092}
-      - MINIO_ENDPOINT=${MINIO_ENDPOINT:-minio}
-      - MINIO_PORT=${MINIO_PORT:-9000}
+      - REDIS_HOST=${EDGE_REDIS_HOST:-edge-redis}
+      - REDIS_PORT=${EDGE_REDIS_PORT:-6379}
+      - CORE_API_URL=${EDGE_CORE_API_URL:-http://core-app:3000}
+      - KAFKA_BROKERS=${EDGE_KAFKA_BROKERS:-redpanda:9092}
+      - MINIO_ENDPOINT=${EDGE_MINIO_ENDPOINT:-minio}
+      - MINIO_PORT=${EDGE_MINIO_PORT:-9000}
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-admin_minio}
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minio_password}
       - PEER_FETCH_TIMEOUT_MS=2000
@@ -48,7 +61,7 @@ services:
       - ../../.env
     depends_on:
       edge-redis:
-        condition: service_started
+        condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
     networks:
@@ -59,16 +72,23 @@ services:
     build:
       context: ../nginx
       dockerfile: Dockerfile
+      args:
+        UPSTREAM_CONFIG: compose-upstream.conf
     container_name: pravah-edge-proxy
     restart: always
-    network_mode: "service:edge-app"
+    ports:
+      - "${PRAVAH_BIND:-127.0.0.1}:8000:80"
+    networks:
+      - pravah-net
     depends_on:
-      - edge-app
+      edge-app:
+        condition: service_healthy
     volumes:
       - edge_nginx_cache:/var/cache/nginx
 
   # 4. Edge Promtail (Ships local Edge logs to Central Core Loki)
   promtail-edge:
+    profiles: ["remote-edge"]
     image: grafana/promtail:latest
     container_name: pravah-edge-promtail
     restart: always
@@ -81,11 +101,17 @@ services:
 
   # 5. Pravah Edge Node 02 (Virginia - us-east-1)
   edge-node-02:
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:$$PORT/health']
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 15s
     image: pravah-edge:latest
     container_name: pravah-edge-virginia
     restart: always
     ports:
-      - "4001:4001"
+      - "${PRAVAH_BIND:-127.0.0.1}:4001:4001"
     environment:
       - PORT=4001
       - EDGE_NODE_ID=edge-node-02
@@ -97,8 +123,8 @@ services:
       - KAFKA_BROKERS=redpanda:9092
       - MINIO_ENDPOINT=minio
       - MINIO_PORT=9000
-      - MINIO_ACCESS_KEY=admin_minio
-      - MINIO_SECRET_KEY=minio_password
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-admin_minio}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minio_password}
       - PEER_FETCH_TIMEOUT_MS=2000
       - PEER_MAX_ATTEMPTS=3
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
@@ -114,7 +140,7 @@ services:
       - ../../.env
     depends_on:
       edge-redis:
-        condition: service_started
+        condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
     networks:
@@ -122,11 +148,17 @@ services:
 
   # 6. Pravah Edge Node 03 (Frankfurt - eu-central-1)
   edge-node-03:
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:$$PORT/health']
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 15s
     image: pravah-edge:latest
     container_name: pravah-edge-frankfurt
     restart: always
     ports:
-      - "5001:5001"
+      - "${PRAVAH_BIND:-127.0.0.1}:5001:5001"
     environment:
       - PORT=5001
       - EDGE_NODE_ID=edge-node-03
@@ -138,8 +170,8 @@ services:
       - KAFKA_BROKERS=redpanda:9092
       - MINIO_ENDPOINT=minio
       - MINIO_PORT=9000
-      - MINIO_ACCESS_KEY=admin_minio
-      - MINIO_SECRET_KEY=minio_password
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-admin_minio}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minio_password}
       - PEER_FETCH_TIMEOUT_MS=2000
       - PEER_MAX_ATTEMPTS=3
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318
@@ -155,7 +187,7 @@ services:
       - ../../.env
     depends_on:
       edge-redis:
-        condition: service_started
+        condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
     networks:

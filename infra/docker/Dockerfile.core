@@ -9,12 +9,14 @@ WORKDIR /app
 # Copy root configurations
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
-# Copy the core app source code
-COPY apps/core ./apps/core
+# Cache the dependency layer independently of application changes
+COPY apps/core/package.json ./apps/core/
 
 # Install ALL dependencies with persistent BuildKit cache mount
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts
+
+COPY apps/core ./apps/core
 
 # Generate Prisma client specifically for core
 RUN pnpm --filter core exec prisma generate
