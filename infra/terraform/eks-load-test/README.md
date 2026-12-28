@@ -1,6 +1,6 @@
 # Pravah CDN — High-Concurrency AWS EKS Load Test Suite
 
-This directory contains the production Terraform infrastructure and automated load testing pipeline for deploying Pravah CDN to Amazon EKS (`ap-south-1`) and executing stress benchmarks using Grafana k6.
+This historical experiment used Amazon EKS in Mumbai and Grafana k6. See the [current local measurements](../../../docs/benchmarks.md) for a separate delivery test.
 
 ---
 
@@ -37,14 +37,18 @@ A detailed analysis report is available in [`BENCHMARK_ANALYSIS.md`](./BENCHMARK
 
 ---
 
-## Quickstart Commands
+## Historical scripts
+
+Run from this module directory only after reviewing the AWS account, state and target environment. These scripts can provision billable resources and generate high traffic.
 
 ### 1. Run Deployment & Test
 ```bash
 bash deploy_and_test.sh
 ```
 
-### 2. Destroy Everything (Stop Billing)
+### 2. Remove test resources
+
+Review the script and back up any required data first. Check for remaining billable resources after teardown.
 ```bash
 bash destroy.sh
 ```

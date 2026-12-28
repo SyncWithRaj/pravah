@@ -9,7 +9,7 @@ Measured on 28 December 2026 using an Intel Core i7-8650U at 1.90 GHz, eight log
 
 [Sampler](../benchmarks/local-delivery.mjs) uploads a random binary object and waits for replication. It warms both paths, then runs sequential requests at concurrency one, Core first. Each sample includes local HTTP, response transfer and SHA-256 validation. The sampler requires HIT and aborts on a mismatch. It uses nearest-rank percentiles and removes its own object in a finally block. The edge sample reuses a signed URL and excludes initial authorization and redirect latency.
 
-```sh
+```bash
 read -rs -p 'Local test admin password ' PRAVAH_TEST_PASSWORD
 export PRAVAH_TEST_PASSWORD
 node benchmarks/local-delivery.mjs

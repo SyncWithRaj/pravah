@@ -1,6 +1,6 @@
 # Pravah local release checklist
 
-Verified on 28 December 2026 in two disposable Compose projects on one Linux host. The runs used generated media, local development identities and isolated storage. Container, network and image names and corresponding log discovery filters were adjusted for isolation. The clean installations started without `.env`, dependencies or existing data volumes. Docker build caches were available. The user's original stack and data were excluded.
+Verified on 28 December 2026 in two disposable Compose projects on one Linux host. The runs used generated media, local development identities and isolated storage. Container, network and image names and corresponding log discovery filters were adjusted for isolation. The clean installations started without `.env`, dependencies or existing data volumes. Docker build caches were available. The original development stack and data were excluded.
 
 ## P0 · Release checks
 
@@ -53,7 +53,7 @@ An intermediate rebuild of Mumbai left the proxy attached to the old network nam
 - [x] Updated the [README](../../README.md) with the project mark, CI badge, overview, stack, quick start, topology, design decisions, limitations and repository map.
 - [x] Recorded [12 screenshots](../screenshots/README.md) and a [71-second silent walkthrough](../pravah-demo.mp4) using synthetic content.
 - [x] Saved [benchmark results and methodology](../benchmarks.md) with hardware details and raw samples. The 40 samples per path cover sequential warm 1 MiB delivery on one host.
-- [ ] External publication is pending. No commit, push, release, social post or hosted CI run was made. Review historical material and secret rotation before public distribution. Check hosted CI on the intended revision before tagging.
+The local work is recorded through [commit 0e37c53](https://github.com/SyncWithRaj/pravah/commit/0e37c53c56f633244e660a7559e6714557fd74d5). These results cover the local runs described above. Check [hosted CI](https://github.com/SyncWithRaj/pravah/actions/workflows/ci.yml) on the intended revision before tagging. Review historical material and rotate any exposed credentials before distribution.
 
 ### Suggested release description
 

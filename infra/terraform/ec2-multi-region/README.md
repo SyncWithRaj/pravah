@@ -1,6 +1,6 @@
 # Pravah Distributed CDN — Multi-Region AWS Terraform Deployment
 
-This directory contains production Infrastructure-as-Code (IaC) using Terraform to provision a distributed multi-region Content Delivery Network across AWS.
+This Terraform example describes a regional EC2 deployment. It is outside the [local verification scope](../../../docs/reports/release.md).
 
 ---
 
@@ -51,10 +51,10 @@ This directory contains production Infrastructure-as-Code (IaC) using Terraform 
 
 ### Step 1: Configure Variables
 ```bash
-cd infra/terraform
-cp terraform.tfvars.example terraform.tfvars
+cd infra/terraform/ec2-multi-region
+cp -n terraform.tfvars.example terraform.tfvars
 ```
-Edit `terraform.tfvars` with your key name:
+Review the repository URL, region and SSH source CIDR in `terraform.tfvars`. Restrict SSH to the intended management network. Example sizing and key name follow.
 ```hcl
 aws_key_name       = "pravah-key"
 core_instance_type = "t3.medium"
@@ -77,32 +77,19 @@ terraform apply
 
 ## 4. Verification & Testing
 
-Once deployment completes, Terraform outputs the public endpoints:
+After applying a reviewed plan, inspect the configured endpoints from this module directory.
 
-```bash
-# 1. Health check Core Control Plane
-curl http://<CORE_PUBLIC_IP>:3000/api/v1/health
-
-# 2. Access Grafana Dashboards
-open http://<CORE_PUBLIC_IP>:3002
-
-# 3. Access Jaeger Distributed Request Waterfall
-open http://<CORE_PUBLIC_IP>:16686
-
-# 4. Test Multi-Region GeoDNS Routing from US
-curl -s -D - -H "x-test-client-region: us-east-1" \
-  http://<CORE_PUBLIC_IP>:3000/api/v1/download/<FILE_ID>
-
-# 5. Test Multi-Region GeoDNS Routing from Europe
-curl -s -D - -H "x-test-client-region: eu-central-1" \
-  http://<CORE_PUBLIC_IP>:3000/api/v1/download/<FILE_ID>
+```sh
+terraform output core_api_url
+terraform output edge_mumbai_url
+terraform output edge_us_east_url
+terraform output edge_eu_central_url
 ```
 
----
+Provisioned addresses alone do not prove application readiness. Verify the Core health route, HTTPS and edge registration before sending credentials. Keep monitoring endpoints private.
 
-## 5. Cleanup / Teardown
+To test routing, sign in to the dashboard as the file owner. In **Request explorer**, select an uploaded file and compare `us-east-1` with `eu-central-1`. The client sends a region hint to Core, which can return an HTTP redirect to a healthy edge. Inspect the serving edge on the final response. See the [download API](../../../docs/api-reference.md#download).
 
-To tear down all AWS resources and stop billing:
-```bash
-terraform destroy
-```
+## 5. Cleanup
+
+Confirm the AWS account, Terraform workspace and state. Back up any required content. Inspect the deletion plan before destroying resources and check for remaining charges in each region. See [teardown](../README.md#teardown).

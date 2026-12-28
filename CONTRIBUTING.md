@@ -16,4 +16,6 @@ pnpm --filter dashboard exec playwright install chromium
 pnpm --filter dashboard e2e
 ```
 
+Playwright starts Vite or reuses the server on port 8080. The live account test skips unless both `PRAVAH_TEST_USER` and `PRAVAH_TEST_PASSWORD` are set. See [dashboard verification](dashboard/README.md#verification) for the separate live run.
+
 Add a regression test for each change. For protocol changes, check ownership, stale versions, partial responses and failure paths. Use [live testing](docs/live-testing.md) on a disposable local stack. Summarize the commands, results, skipped checks, migration impact and any visible changes. Review the staged diff for secrets and unrelated files.

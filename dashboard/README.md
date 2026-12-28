@@ -78,7 +78,7 @@ pnpm --filter dashboard preview
 
 Stop preview before switching servers. Playwright starts Vite or uses the existing server. The isolated tests intercept network calls. A separate read-only live test runs only with the two account variables below. Captures are written under dashboard/test-results and may include filenames and infrastructure IDs. Review before sharing.
 
-```sh
+```bash
 pnpm --filter dashboard exec playwright install chromium
 pnpm --filter dashboard e2e
 read -r -p 'Local test username: ' PRAVAH_TEST_USER

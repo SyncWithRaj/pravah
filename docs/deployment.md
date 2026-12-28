@@ -20,6 +20,7 @@ The development accounts are defined in [seed.ts](../apps/core/prisma/seed.ts). 
 |---|---|
 | Dashboard | http://localhost:8080 |
 | Core | http://localhost:3000/api/v1/health |
+| Swagger UI (development) | http://localhost:3000/api/docs |
 | Mumbai, Virginia, Frankfurt | http://localhost:3001/health, http://localhost:4001/health, http://localhost:5001/health |
 | Nginx | http://localhost:8000/healthz |
 | MinIO | http://localhost:9001 |

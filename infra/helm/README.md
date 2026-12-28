@@ -1,46 +1,12 @@
-# Pravah CDN — Helm Package Infrastructure
+# Helm chart status
 
-This directory contains cloud-native Helm Charts for packaging, templating, and deploying the Pravah Distributed CDN onto any standard Kubernetes cluster (Amazon EKS, Google GKE, Azure AKS, or local Kind/Minikube).
+The [chart descriptor](pravah-cdn/Chart.yaml) defines the chart name and version. [Example values](pravah-cdn/values.yaml) describe configuration options. The chart has no resource templates, so installing it will not create Core, Edge or any supporting services. The chart version alone does not identify a verified application release.
 
----
+From the repository root, inspect the chart without changing a cluster.
 
-## Directory Structure
-
-```
-infra/helm/
-└── pravah-cdn/
-    ├── Chart.yaml             # Chart metadata (Version: 1.0.0)
-    └── values.yaml            # Configurable deployment values & resource limits
+```sh
+helm show chart ./infra/helm/pravah-cdn
+helm show values ./infra/helm/pravah-cdn
 ```
 
----
-
-## Installation & Usage
-
-### 1. Dry Run / Template Inspection
-```bash
-helm template pravah ./infra/helm/pravah-cdn -n pravah-system
-```
-
-### 2. Install Chart into Kubernetes
-```bash
-helm upgrade --install pravah-cdn ./infra/helm/pravah-cdn \
-  --namespace pravah-system \
-  --create-namespace
-```
-
-### 3. Customizing Values for Regional Deployment
-You can override default resource limits and replica counts using `--set` or a custom values file:
-
-```bash
-helm upgrade --install pravah-cdn ./infra/helm/pravah-cdn \
-  --namespace pravah-system \
-  --set edge.replicaCount=8 \
-  --set edge.resources.limits.cpu=1000m \
-  --set edge.resources.limits.memory=1024Mi
-```
-
-### 4. Uninstalling
-```bash
-helm uninstall pravah-cdn -n pravah-system
-```
+Use [Docker Compose](../../docs/deployment.md) for the tested local setup. The [Kubernetes manifests](../k8s/README.md) are separate examples. Helm does not render them.

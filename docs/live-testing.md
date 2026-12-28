@@ -138,7 +138,7 @@ If the default login fails, check for your saved local development credentials f
 
 Use **only an isolated local development stack**. This test creates small probes, expires one generated key, temporarily stops Frankfurt, waits for rerouting and starts it again. It requires Docker access. Avoid running it concurrently with the media or boundary suites.
 
-```sh
+```bash
 read -rs -p 'Local test admin password ' PRAVAH_TEST_PASSWORD
 export PRAVAH_TEST_PASSWORD
 node scripts/dev/live/recovery.mjs all
