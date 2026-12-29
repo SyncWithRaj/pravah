@@ -94,6 +94,10 @@ See [method and raw measurements](docs/benchmarks.md). Direct edge times exclude
 | [benchmarks](benchmarks) | Reproducible local sampler and historical experiments |
 | [docs](docs) | Runbooks, diagrams and verification evidence |
 
+## Learning with Pravah
+
+The [learning and interview guide](docs/interview-prep/README.md) pairs a concepts syllabus and practice questions with hands-on checks for routing, caching, failover and authorization.
+
 ## Development
 
 See [contribution workflow](CONTRIBUTING.md), [deployment](docs/deployment.md), [live testing](docs/live-testing.md), [troubleshooting](docs/troubleshooting.md), [demo guide](docs/dashboard-demo.md), [changelog](CHANGELOG.md) and [roadmap](TODO.md).

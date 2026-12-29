@@ -64,12 +64,7 @@ The 302 redirect introduces an extra HTTP round-trip:
 Client → Core (302) → Edge Node
 ```
 
-In a production CDN, routing typically happens at the DNS layer (e.g., Route53 latency routing, Anycast) so the client never touches the origin at all. We use 302 because:
-- It makes the routing decision **visible** in Bruno (you can literally see `Location: http://localhost:3001/...`)
-- It is trivially testable without DNS infrastructure
-- It makes the routing algorithm explainable in an interview
-
-This will be documented as an intentional simplification, not presented as production-grade.
+Core can check file ownership before returning a signed HTTP 302 redirect. The client then fetches bytes from the edge. This adds a round trip to Core but lets a local test inspect the selected region and edge without configuring DNS.
 
 ---
 
@@ -128,8 +123,13 @@ Header: x-test-client-region: ap-south-1
 
 ### Why Region-Based First?
 
-| Strategy | Complexity | Testable Locally? | Interview Value |
-|---|---|---|---|
+| Strategy | Local test | Trade-off |
+|---|---|---|
+| Region-based | Supply a region hint and compare healthy candidates | Deterministic selection, although distance can differ from network latency |
+| Latency-based | Collect round-trip measurements for each candidate | Responds to network conditions and requires fresh measurements |
+| Weighted | Count selections over repeated requests | Controls traffic shares without measuring client proximity |
+
+---|---|---|---|
 | **Region-Based** ✅ | Low | Yes (mock headers) | High — simple, deterministic, easy to explain |
 | Latency-Based | High | No (needs real probing) | Medium — hard to demo |
 | Weighted | Medium | Yes | Low — no geo story |
@@ -438,21 +438,7 @@ Our immutable versioning strategy means the cache key includes the version:
 Redis key: file:{fileId}:v{version}
 ```
 
-This eliminates an entire class of cache consistency bugs:
-
-```
-User requests file-123?v=2
-  → Cache key: file:file-123:v2
-  → Either it exists (hit) or it doesn't (miss)
-  → There is NO scenario where v1 content is served for a v2 request
-```
-
-When a new version is uploaded:
-1. `cache.invalidate` event deletes all keys for that fileId (including v1)
-2. Next request for v2 is a guaranteed miss
-3. Origin fetch populates the cache with v2 content
-
-**This is one of the strongest architectural decisions in the entire project and should be emphasized in interviews.**
+Version-specific keys separate cached bytes for different revisions. Completing a version triggers invalidation, and replication or a concurrent read can warm the new version before the next request. Inspect the [cache result and purge acknowledgements](../caching.md) to determine what happened.
 
 ---
 
@@ -603,7 +589,7 @@ Seed 3 Mumbai edges (`ap-south-1`). Send 10 requests with `x-test-client-region:
 | Haversine fallback | **O(N)** | Calculates distance to every healthy node |
 | Memory | **O(N)** | One `EdgeNodeRecord` per registered node |
 
-With N = 3 to 100 edge nodes, this is trivially fast (sub-microsecond). The O(N) scans are completely acceptable and will never be a bottleneck. Documenting this honestly is technically stronger in an interview than claiming O(1).
+Routing work grows linearly with the number of nodes scanned. Measure lookup time at the expected node count and request rate before introducing a spatial index.
 
 ---
 

@@ -1,6 +1,6 @@
-# Pravah CDN — Interview Preparation (Fresher)
+# Pravah interview practice
 
-Grounded in the actual code. Answers are written the way you should **say** them, not the way a textbook writes them.
+Use the [learning guide](README.md) to connect these questions to the [concepts syllabus](concepts.md). The first-person answers are examples. Adapt them to what you implemented, measured and learned.
 
 ---
 
@@ -32,7 +32,7 @@ Client ──► Core :3000 ──► PostgreSQL (metadata)
 
 ---
 
-## 1. Opening project questions (asked in ~every interview)
+## 1. Opening project questions
 
 **Q1. Tell me about your project.**
 Use the 30-second version. Then stop. Let them ask. Do not monologue for five minutes.
@@ -41,7 +41,7 @@ Use the 30-second version. Then stop. Let them ask. Do not monologue for five mi
 > "Serving large media from a single origin doesn't scale — every user pays the full network distance, and the origin becomes a bottleneck. A CDN puts copies near users, so latency drops and origin load falls. I also needed resumable uploads because multi-gigabyte uploads fail on flaky connections, and transcoding because one video must play on many devices and bandwidths."
 
 **Q3. Why did you split core and edge instead of one service?**
-> "They have different scaling and failure profiles. Core is stateful and low-throughput — one wrong write corrupts metadata. Edge is stateless-ish, read-heavy, and must run in many regions. Splitting means I can scale edges horizontally to hundreds of nodes without scaling the database, and an edge outage doesn't stop uploads or auth."
+> Core manages accounts, metadata, uploads and placement. Edges handle repeated reads and keep local copies. Splitting those paths lets me scale delivery independently, although an origin miss can still put pressure on shared services.
 
 **Q4. Walk me through the upload flow.**
 > "Client calls `POST /upload/init` with name, size and chunk count. Core creates a `File` row in `PENDING` and one `FileChunk` row per chunk. The client then sends each chunk to `PUT /upload/:fileId/chunk/:index`. The server recomputes SHA-256 and compares it with the client's checksum before storing the chunk in MinIO; mismatches are rejected. When all chunks are `VERIFIED`, the client calls `POST /upload/complete`. Core atomically claims the file by updating status from `PENDING`/`UPLOADING` to `ASSEMBLING` using `updateMany`, so two concurrent completes can't both proceed. It then assembles the chunks server-side using S3 multipart copy, creates a `FileVersion`, points `currentVersionId` at it, emits `file.uploaded` to Kafka, and queues transcoding."
@@ -50,7 +50,7 @@ Use the 30-second version. Then stop. Let them ask. Do not monologue for five mi
 > "Three reasons: browsers and proxies have body-size limits, a failed 2 GB upload means starting over, and chunking lets me verify integrity per piece instead of trusting one giant checksum at the end."
 
 **Q5. Walk me through the download/playback flow.**
-> "The client requests a version from core. Core asks the routing service for the nearest healthy edge — exact region match first, otherwise Haversine distance. If an edge is available, core returns a 302 to the edge with a short-lived HMAC-signed URL. The edge checks its cache: metadata in Redis, small objects in Redis, large objects on local disk. On a miss it takes a Redis lock, tries up to three peer replicas, then falls back to MinIO through core. It caches the object and serves it."
+> Core checks ownership. A regional download can receive a signed redirect to a healthy edge. The edge checks local storage, looks for a peer on a miss and can fall back to origin. Direct Core downloads follow a separate path. For HLS the player starts with a signed master playlist and requests the variants and segments listed there.
 
 **Q6. What was the hardest part?**
 Pick one and be specific. Good answer:
@@ -58,7 +58,7 @@ Pick one and be specific. Good answer:
 
 **Q7. What would you change if you rebuilt it?**
 Say something honest but not self-destructive:
-> "I'd add an outbox table for Kafka events. Right now the event is emitted after the database commit, so if the process crashes in between, replication never happens. An outbox with a relay worker would make that atomic. I'd also add integration tests that run against real Postgres, Redis and MinIO instead of mocked clients."
+> "I'd add an outbox table for Kafka events. Right now the event is emitted after the database commit, so a crash between those steps can prevent replication from starting. An outbox with a relay worker would make that atomic. I'd also add integration tests that run against real Postgres, Redis and MinIO instead of mocked clients."
 
 ---
 
@@ -168,8 +168,7 @@ Five distinct jobs:
 > "Kafka gives at-least-once by default: a consumer can process a message and crash before committing its offset, so it sees it again. Exactly-once needs transactions or idempotent consumers. I design consumers to be idempotent — replication upserts on `(fileId, edgeNodeId)`, so replaying the same event doesn't create duplicates."
 
 **Q33. What happens if Kafka is down?**
-Be honest:
-> "Today, publishes are fire-and-forget. If Kafka is unavailable, the event is lost, and replication or cache invalidation silently doesn't happen. The correct fix is a transactional outbox: write the event to a Postgres table in the same transaction as the state change, then have a relay worker publish and mark it sent. That's the first thing I'd add."
+> A database commit and Kafka publication can fail independently. I would check which downstream work was dispatched and reconcile missing jobs. A transactional outbox could persist the event with the database change. Cache purges also have a separate signed delivery and Redis retry path.
 
 **Q34. What is a DLQ? How does yours work?**
 > "Dead Letter Queue. A job that fails repeatedly is moved aside instead of retried forever. Mine retries three times with exponential backoff, then records the failure with the error and a payload snapshot in Postgres and marks it dead-letter. An admin can inspect, replay one, or replay all. Replay resets the row and re-enqueues it."
@@ -207,22 +206,19 @@ Be honest:
 > "With one point per node the ring is lumpy — one node can own 60% of the keyspace by luck. More virtual nodes approximate a uniform distribution. The trade-off is memory and lookup time. 100–200 is the usual sweet spot."
 
 **Q43. Why replication factor 3?**
-> "It tolerates two simultaneous edge failures while still serving. One replica means any failure is an outage; two means you can't lose one during a repair. Three is the standard balance between durability and storage cost."
+> The target of three allows placement on each of the three local edges. With one down, only two healthy targets remain. Job completion, current cache residency and origin durability are separate properties. I would check all three before making an availability claim.
 
 **Q44. What is Haversine and why use it?**
 > "It computes great-circle distance between two lat/long points on a sphere: `2R·asin(√(sin²(Δφ/2) + cosφ₁·cosφ₂·sin²(Δλ/2)))`. I use it to pick the nearest edge when no node exists in the client's exact region. It's accurate enough for routing and far cheaper than a routing-service call."
 
 **Q45. Cache invalidation — how?**
-> "On a new version, core emits `cache.invalidate`. The cache manager deletes the local keys and the edge purge endpoint clears that file's keys. In the edge cache, each file has a set `file:{id}:keys` so I can find every version's keys without a scan."
-
-**Follow-up: is it reliable?** Be honest:
-> "Not fully. The edge Kafka client is producer-only, so edges don't consume the invalidate event today — purge has to be called explicitly. That's a gap I'd close with a consumer group per edge."
+> Core sends signed purge requests for a manual purge, a completed version or a deletion. It checks the file and edge in each acknowledgement and queues failed deliveries in Redis. An offline edge can have stale entries until a retry succeeds. Versioned keys separate revisions. See [cache behavior](../caching.md).
 
 **Q46. What is an ETag and how did you use it?**
-> "A validator for a resource — usually a hash of the content. The client sends `If-None-Match`; if it matches, I return `304 Not Modified` with no body, saving bandwidth. I derive it from the version checksum."
+> An ETag identifies a representation. Core uses the immutable version ID for its download validator. A matching If-None-Match can produce HTTP 304 and save the response body. I verify file integrity separately with SHA-256.
 
 **Q47. How do range requests work?**
-> "The client sends `Range: bytes=start-end`. The server returns `206 Partial Content` with `Content-Range` and only those bytes. Video players use it to seek without downloading the whole file. My implementation handles the common `start-end` form; suffix ranges like `bytes=-500` aren't handled yet."
+> A client can send `Range: bytes=0-1023`. For a supported file of sufficient size, HTTP 206 and Content-Range identify the returned slice. An unsatisfiable range can return 416. I check X-Cache separately.
 
 **Q48. Why a 302 redirect instead of proxying through core?**
 > "Proxying doubles the bandwidth — core downloads from MinIO and re-uploads to the client. A redirect lets the client fetch directly from the edge, so core only makes the routing decision. The cost is that the edge URL must be trusted, which is why it's HMAC-signed and expires in 120 seconds."
@@ -238,7 +234,7 @@ Be honest:
 > "Access token: short-lived (15 minutes), sent on every request. Refresh token: long-lived (7 days), sent only to `/auth/refresh`, and rotated on every use. If an attacker steals an access token, it dies quickly. If they steal a refresh token and use it, the legitimate client's next refresh fails, which signals compromise."
 
 **Q51. How does refresh rotation work?**
-> "Each refresh token has a `jti` stored in Redis under `auth:refresh:{userId}:{jti}`. On refresh I check it exists, mint a new pair, then atomically mark the old one `consumed:{familyId}` in the same pipeline. If a consumed token is presented again, I revoke the whole family — every token descended from that login — because reuse means it leaked."
+> Core atomically consumes the current refresh token in Redis. The client replaces both tokens on success. Reusing a consumed token revokes the family, so concurrent refreshes can sign out a legitimate user. An existing access JWT may remain valid until it expires.
 
 **Q52. Why Argon2 and not bcrypt or SHA-256?**
 > "SHA-256 is fast, which is exactly wrong for passwords — it makes brute force cheap. bcrypt is memory-light and has a 72-byte limit. Argon2id is memory-hard, so an attacker needs large amounts of RAM per guess, which blunts GPU attacks. It also won the Password Hashing Competition."
@@ -256,10 +252,10 @@ Be honest:
 > "A user supplies `../../etc/passwd` as a filename, and naive `path.join` escapes the cache directory. I resolve the final path with `path.resolve` and verify it still starts with the resolved base directory plus a separator. I also validate `fileId` and `version` against a strict `[A-Za-z0-9_-]+` regex before touching the filesystem."
 
 **Q56. XSS — what is it and where could it happen?**
-> "Untrusted input rendered as HTML executes script in another user's browser. In my dashboard, a filename is inserted into an `<option>` via `innerHTML`, so a file named `<img src=x onerror=...>` executes. Since tokens are in `localStorage`, that's account takeover. The fix is `textContent` or an escape function, plus a real CSP header — a `<meta>` tag is not enough."
+> Cross-site scripting can occur when the browser interprets untrusted data as executable markup. React renders filenames as text. I would test a filename containing markup and check that file previews cannot execute arbitrary HTML in the dashboard origin.
 
 **Q57. What is a CSP?**
-> "Content Security Policy — a response header that tells the browser which sources may load scripts, styles, images and connections. A strict policy blocks inline script, which neutralises most XSS. Mine is currently permissive because the dashboard uses inline `onclick` handlers."
+> Content Security Policy limits where a browser can load resources and connect. The [dashboard policy](../../dashboard/index.html) restricts scripts and connections. Safe rendering is still necessary, especially because the dashboard stores session tokens in session storage.
 
 **Q58. How do you store secrets?**
 > "Never in the repo. Local development reads `.env`, which is gitignored. Kubernetes uses External Secrets Operator pulling from AWS Secrets Manager; Terraform generates random values instead of hardcoding them. I also scrubbed leaked values from git history and rotated the affected credentials."
@@ -300,7 +296,7 @@ Be honest:
 > "A command the platform runs to decide whether a container is alive. Docker uses it for `depends_on: condition: service_healthy`; Kubernetes uses liveness, readiness and startup probes. Readiness controls traffic; liveness restarts; startup gives slow apps time before liveness begins."
 
 **Q68. What does CI do in your project?**
-> "On every push and PR: Prettier check, ESLint, unit tests, build, Terraform format and validate, and Docker builds for core, edge and nginx. Gaps: no secret scanning, no dependency audit, no `docker compose config` validation, and no integration tests."
+> The [CI workflow](../../.github/workflows/ci.yml) checks formatting, lint, tests, dashboard browser behavior and build artifacts. I check the result for the actual revision and run the [live test suite](../live-testing.md) separately for service interactions.
 
 ---
 
@@ -428,13 +424,13 @@ Prepare one concrete story for each. Use **STAR**: Situation, Task, Action, Resu
 1. **"Tell me about a difficult bug."** → the upload race condition: symptom, how you diagnosed it, the `updateMany` fix, and what you learned.
 2. **"Tell me about a time you disagreed with someone."** → pick something technical, stay respectful, show you changed your mind or convinced with evidence.
 3. **"What are you most proud of in this project?"** → pick the security remediation: you found real vulnerabilities and fixed them systematically.
-4. **"What's a weakness of your project?"** → the outbox gap or the lack of integration tests. Always pair it with a fix.
+4. **What could fail after a successful write?** Explain the gap between database commit and event publication. Sketch an outbox and describe how a consumer would handle duplicates.
 5. **"How do you learn new technology?"** → docs first, then a small spike, then integrate. Reference Kafka SASL or Prisma migrations.
 6. **"Why should we hire you?"** → you ship end-to-end and you verify. You didn't just write code; you ran the stack, tested the failure modes, and fixed what broke.
 
 ---
 
-## 14. Numbers to memorise
+## 14. Defaults to verify before testing
 
 | Thing | Value |
 |---|---|
@@ -449,8 +445,8 @@ Prepare one concrete story for each. Use **STAR**: Situation, Task, Action, Resu
 | Virtual nodes per edge | 100 |
 | Transcode profiles | 6 (1080p → 144p) |
 | HLS segment length | 4 seconds |
-| Edge disk-cache threshold | 2 MB |
-| Default edge cache size | 500 MB |
+| Edge disk-cache threshold | 2 MiB |
+| Default edge cache size | 500 MiB |
 | Stampede lock TTL | 10 seconds |
 | Default rate limit | 120 requests / 60s |
 | Auth rate limit | 10 requests / 60s |
@@ -458,23 +454,23 @@ Prepare one concrete story for each. Use **STAR**: Situation, Task, Action, Resu
 | Max upload chunks | 10,000 |
 | DB | PostgreSQL 16 |
 | Object store | MinIO (S3 API) |
-| Runtime | Node.js 22, NestJS 11, Prisma 7 |
+| Runtime | Node.js 24 for local development, Node.js 22 in Core and Edge Dockerfiles, NestJS 11, Prisma 7 |
 
 ---
 
 ## 15. Traps — things NOT to claim
 
-Interviewers probe. These are false or misleading in the current code, and saying them will backfire:
+Use these examples to practice qualifying an answer with evidence.
 
 | Don't say | Reality |
 |---|---|
-| "150 virtual nodes" | Code default is **100**. The README is stale. Say 100. |
+| "150 virtual nodes" | The [hash ring](../../apps/core/src/common/replication/hash-ring.ts) defaults to 100 points per node. |
 | "API keys use `timingSafeEqual`" | They use a SHA-256 hash lookup. Say "hashed lookup", not constant-time compare. |
 | "Refresh tokens are stored in PostgreSQL" | They're in **Redis**. |
 | "Exactly-once delivery" | It's at-least-once with idempotent consumers. |
-| "Everything is fully tested" | 94 unit tests, but no integration tests for upload/download/edge. Say "unit tested, integration tests are the next step". |
+| "Everything is fully tested" | Identify the revision, test commands, skipped checks and environment. See the [release record](../reports/release.md). |
 | "Kafka events are guaranteed" | They're fire-and-forget today; an outbox is the fix. |
-| "The system is production-ready at scale" | Say "it's a working prototype with production-shaped architecture". |
+| "The system is production-ready at scale" | Describe the workload tested, observed error rate and limits of the deployment. |
 
 ---
 
@@ -496,7 +492,7 @@ Ask two or three. It signals seriousness.
 
 **Three stories to have ready:**
 1. Upload race → atomic `updateMany` claim.
-2. Security audit → 21 findings, fixed and verified live.
+2. Authorization → distinguish role checks from file ownership using a VIEWER key.
 3. Cache stampede → Redis `SET NX PX` + Lua release.
 
 **Three trade-offs to mention:**
@@ -506,5 +502,5 @@ Ask two or three. It signals seriousness.
 
 **Three gaps to admit (with fixes):**
 1. No outbox for Kafka events → add one.
-2. No integration tests → add Testcontainers.
-3. Weak CSP in dashboard → real header + remove inline handlers.
+2. Local failover exercises one Docker host. Repeat with independent infrastructure to test regional outages.
+3. An offline edge can miss a purge. Track pending retries and check stale responses during recovery.

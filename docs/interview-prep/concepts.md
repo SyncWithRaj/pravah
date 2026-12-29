@@ -1,6 +1,6 @@
-# Pravah: Complete Technology & Concepts Syllabus
+# Pravah concepts syllabus
 
-A comprehensive, detailed breakdown of all technologies, core concepts, algorithms, and architectural patterns implemented in **Pravah**.
+Use this syllabus with the [learning guide](README.md) and [practice questions](interview-prep-pravah.md). It covers both mechanisms used by Pravah and alternatives worth studying.
 
 ---
 
@@ -8,7 +8,7 @@ A comprehensive, detailed breakdown of all technologies, core concepts, algorith
 
 ### A. Core Architecture & Decorators
 * **Decorators & Metadata Reflection**: Class decorators (`@Controller`, `@Injectable`, `@Module`), Method decorators (`@Get`, `@Post`, `@Put`, `@Delete`), Parameter decorators (`@Param`, `@Query`, `@Body`, `@Headers`), and custom parameter decorators. How `reflect-metadata` attaches metadata at design time.
-* **Dependency Injection (DI) & Inversion of Control (IoC)**: 
+* **Dependency Injection (DI) & Inversion of Control (IoC)**:
   * The IoC container lifecycle.
   * Injection tokens, constructor injection, and `@Inject()`.
   * **Provider Scopes**: `DEFAULT` (Singleton), `REQUEST` (created per incoming request), and `TRANSIENT` (new instance per injection).
@@ -17,7 +17,7 @@ A comprehensive, detailed breakdown of all technologies, core concepts, algorith
 ### B. Request Lifecycle Pipeline
 * **Middlewares**: Function-based vs class-based middlewares, execution before route handlers, request logging, and CORS headers.
 * **Guards (`CanActivate`)**: Execution context inspection (`ExecutionContext`), extracting HTTP/WebSocket requests, reflector metadata checks (`Reflector.get()`), and returning boolean or throwing `UnauthorizedException` / `ForbiddenException`.
-* **Pipes & Input Transformation (`PipeTransform`)**: 
+* **Pipes & Input Transformation (`PipeTransform`)**:
   * `ValidationPipe` mechanics.
   * Data Transfer Objects (DTOs) with `class-validator` and `class-transformer`.
   * `whitelist: true` (stripping unknown properties), `forbidNonWhitelisted: true` (rejecting malicious fields), and automatic type coercion (`transform: true`).
@@ -50,7 +50,7 @@ A comprehensive, detailed breakdown of all technologies, core concepts, algorith
 * **Entity Relationships**: One-to-One, One-to-Many, and Many-to-Many relations.
 * **Referential Integrity**: Primary Keys, Foreign Keys, cascading deletions (`onDelete: Cascade`), and `SET NULL` behaviors.
 * **Constraints**: Unique constraints, composite unique constraints (e.g., `@@unique([fileId, chunkIndex])` to prevent duplicate chunk slots).
-* **Indexing Mechanics**: 
+* **Indexing Mechanics**:
   * B-Tree index structures.
   * Single-column vs Composite Indexes.
   * Trade-offs: Fast lookup queries (`SELECT`) vs write amplification overhead (`INSERT`/`UPDATE`).
@@ -98,7 +98,7 @@ A comprehensive, detailed breakdown of all technologies, core concepts, algorith
 
 ### A. Architecture & Event-Driven Patterns
 * **Distributed Commit Log**: Immutable append-only log structure.
-* **Topics & Partitions**: 
+* **Topics & Partitions**:
   * Partitioning keys and hashing algorithms.
   * Strict message ordering guarantees *within a single partition*.
   * Parallelism through partition scaling.
@@ -110,7 +110,7 @@ A comprehensive, detailed breakdown of all technologies, core concepts, algorith
 * **Message Delivery Semantics**: At-most-once, At-least-once, and Exactly-once semantics.
 
 ### B. Broker Security & Governance
-* **Kafka SASL Authentication**: 
+* **Kafka SASL Authentication**:
   * Mechanisms: PLAIN vs SCRAM-SHA-256 / SCRAM-SHA-512.
   * Salted Challenge Response Authentication Mechanism (SCRAM) handshake without plaintext password exposure.
 * **Topic ACLs (Access Control Lists)**: Restricting Core and Edge nodes to specific operations (`READ`, `WRITE`, `DESCRIBE`) on specific topics (`file.uploaded`, `cache.invalidate`).
@@ -155,8 +155,8 @@ A comprehensive, detailed breakdown of all technologies, core concepts, algorith
 * **Routing Decisions**: Nearest-neighbor selection, regional matching, and health-filtered candidate lists.
 
 ### C. Hierarchical (Tiered) Caching
-* **L1 Memory Cache**: Ultra-low latency Fastify memory cache (< 2 MB files).
-* **L2 Local Disk Cache**: Fast NVMe/SSD storage for large files ($\ge$ 2 MB).
+* **L1 Memory Cache**: The edge stores binary payloads below 2 MiB in Redis by default.
+* **L2 Local Disk Cache**: Cached objects of at least 2 MiB use local files with Redis metadata.
 * **L3 Peer-Assisted Cache**: Querying peer edge nodes over local networks before falling back to the origin.
 * **Origin Fallback**: Pulling from MinIO/S3 only on complete tier misses.
 
@@ -181,7 +181,7 @@ A comprehensive, detailed breakdown of all technologies, core concepts, algorith
   * Replay attack prevention using a strict clock-drift validation window ($\pm 5$ minutes).
 
 ### B. Authorization & Access Control
-* **Hierarchical Role-Based Access Control (RBAC)**: Role inheritance (`ADMIN` $\rightarrow$ `STREAMER` $\rightarrow$ `VIEWER` $\rightarrow$ `USER`).
+* **Role-based access control**. Compare VIEWER read access, USER ownership permissions, STREAMER uploads and ADMIN operations against the [permission matrix](../authentication.md). Explain why authorization also checks the file owner.
 * **Machine Role Isolation**: `Role.INTERNAL` reserved exclusively for authenticated service-to-service calls.
 * **Resource Ownership**: Enforcing that users can only access their own files unless they have the `ADMIN` role.
 

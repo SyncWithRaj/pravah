@@ -34,7 +34,7 @@ An intermediate rebuild of Mumbai left the proxy attached to the old network nam
 
 - [x] Reviewed the previous dashboard against the [React feature inventory](../../dashboard/README.md). The checkout already contained a single dashboard. No legacy directory needed deletion. Role-checked administration and actual container failure tests cover the relevant workflows. Raw token copying and simulated outages were intentionally omitted.
 - [x] Retained automated tests, failure injection and live scripts. Checked Git exclusions for private credentials, local fixtures, logs, dependencies and output. No repository `temp/` logs required removal.
-- [x] Consolidated architecture guidance. Historical reports, project specification and interview material are [archived](archive/). Archived material remains visible to anyone with repository access.
+- [x] Consolidated architecture guidance and [archived](archive/) earlier reports and the original specification. Study notes now live in the [learning guide](../interview-prep/README.md).
 
 ## P2 · Service behavior
 

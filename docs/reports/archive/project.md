@@ -1,6 +1,6 @@
 # Distributed CDN — Complete Project Specification (v2)
 
-**A production-grade content delivery network, built solo, built real.**
+This historical specification describes the original learning goals. See the [current architecture](../../architecture.md) for the implemented design.
 
 ---
 
@@ -299,26 +299,26 @@ bucket/
 
 - Every update to a file creates a new row in `file_versions` rather than overwriting the original
 - `files.current_version` points to the active version; old versions remain retrievable (useful for rollback, and a nice thing to demo)
-- On new version creation: emit `file.version_created` → triggers `cache.invalidate` for that file_id across all edges → next request is a guaranteed miss that repopulates with the new version
+- On new version creation, invalidate cached entries and use version-specific cache keys. The next read may already find a warm copy.
 - Decide and document a retention policy (keep last N versions, or keep forever) — an unbounded version history is a realistic storage-cost problem worth acknowledging even if you don't solve it
 
 ---
 
 ## 12. Consistent Hashing — Edge Assignment
 
-This answers the question an interviewer will ask almost immediately: **how do you decide which edge stores which file?**
+Placement determines which distinct edge nodes should store a file.
 
 - Build a hash ring: each edge node is hashed to one or more points on the ring (multiple virtual nodes per physical edge — typically 100–200 — for better load distribution)
 - Each file is hashed (by `file_id`) to a point on the same ring; it's assigned to the first edge node found going clockwise from that point
 - For replication factor > 1 (recommended: replicate to 2 edges minimum), assign to the next N distinct physical nodes clockwise from that point
-- **Why this matters over a naive modulo/round-robin assignment:** when an edge node is added or removed, only the files whose ring position falls in that node's range need to move — not the entire dataset. This is the property you should be ready to explain precisely, with a concrete example ("if I remove Edge-2, only ~1/3 of files remap, not all of them").
-- Implementation: either use an existing library (e.g. `hashring` on npm) or implement it yourself with a sorted-map/BST-like structure — implementing it yourself is more defensible in an interview if you can explain the trade-offs you hit.
+- A membership change affects a subset of assignments. The fraction depends on ring distribution and the replication factor.
+- A library or a sorted collection of ring points can implement clockwise lookup. Test wraparound and ensure multiple virtual points on the same physical edge cannot count as distinct replicas.
 
 ---
 
 ## 13. CDN Routing Algorithm
 
-This answers the second question an interviewer will ask: **once you know which edges have the file, how does a specific client get routed to one of them?**
+Routing selects a healthy edge to serve a specific request. A selected edge may need to fetch the object from a peer or origin.
 
 Pick one as your primary implementation (don't build all three shallowly):
 
@@ -373,7 +373,7 @@ A dashboard socket namespace pushing, at minimum:
 - **Replication queue depth** — how many jobs are pending/in-flight
 - **Current bandwidth** — aggregate throughput being served, updated on an interval
 
-This is the layer that makes the system feel alive in a demo — worth building out fully once the core pipeline is solid, since it's also one of the most interview-visual parts of the project.
+Correlate file IDs, edge IDs and timestamps across upload, replication and delivery events to diagnose failures.
 
 ---
 
