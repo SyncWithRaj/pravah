@@ -1,7 +1,7 @@
 # Phase 8C: Security Hardening, Cryptographic Tri-Mode Auth & Hierarchical RBAC — Comprehensive Report
 
 > **Date:** 2026-08-31  
-> **Status:** ✅ FULLY IMPLEMENTED, LIVE VERIFIED & CONTAINER INTEGRATED  
+> **Status:** Historical implementation and test report
 > **Branch:** `feat/security-hardening-and-rbac`  
 > **Scope:** `apps/core`, `apps/edge`, `infra/docker`, `scripts/`, `docs/reports`  
 > **Technology Stack:** NestJS + Passport-JWT + Argon2 + Prisma (PostgreSQL) + HMAC-SHA256 + SHA-256 API Keys + Docker BuildKit
@@ -10,14 +10,9 @@
 
 ## 1. Executive Summary
 
-Phase 8C establishes an enterprise-grade security and authentication subsystem for the **Pravah Distributed CDN**. Prior to this milestone, endpoints within the Core Control Plane and Edge Data Plane were accessible without structured role hierarchies or unified authorization, exposing internal management routes, video transcoding pipelines, edge node registration, and replication dead-letter queues (DLQ) to unauthorized access or microservice spoofing.
+Phase 8C introduced role checks on protected routes, hashed API key lookup and HMAC verification for service requests. The unified guard selects the authentication mechanism for routes that accept multiple credential types. The phase also introduced BuildKit cache mounts for dependency installation.
 
-Phase 8C resolves these vulnerabilities across **four architectural pillars**:
-1. **Hierarchical Role-Based Access Control (RBAC)**: PostgreSQL schema migration introducing a strict 4-tier Role hierarchy (`ADMIN > STREAMER > VIEWER > USER`) enforced by declarative decorators (`@Roles()`) and the NestJS `RolesGuard`.
-2. **Cryptographic API Key Engine**: High-throughput headless machine-to-machine authentication utilizing SHA-256 one-way cryptographic hashing, plaintext key prefixing (`prv_live_...`), expiration policies, and constant-time database lookup.
-3. **Inter-Service Microservice HMAC Signatures**: Zero-trust edge-to-core authentication using canonical request hashing (`HMAC-SHA256`), timestamp anti-replay validation ($\pm 5\text{ min}$ clock drift window), and constant-time buffer comparison (`crypto.timingSafeEqual`).
-4. **Tri-Mode `UnifiedAuthGuard` Pipeline**: A polymorphic guard architecture that seamlessly resolves authentication from JWT Bearer tokens, API Keys, or Microservice HMAC signatures on a single unified route.
-5. **Docker BuildKit Optimization**: Permanent resolution of container network bottlenecks using BuildKit cache mounts (`--mount=type=cache,id=pnpm-store`), reducing container rebuild cycles from minutes down to seconds.
+The role hierarchy below describes this historical revision. Current permissions distinguish VIEWER from USER and enforce file ownership separately. See [authentication and permissions](../../authentication.md) for the current matrix and [security guidance](../../../SECURITY.md) for deployment precautions.
 
 ---
 
@@ -224,4 +219,4 @@ Total Tests: 53 passed, 53 total (100% pass rate)
 
 ## 8. Conclusion
 
-Phase 8C completes the security foundation of Pravah CDN. All administration, health telemetry, video transcoding, and ingestion pipelines are shielded with industry-standard cryptographic primitives and robust role hierarchies. The cluster is ready for **Phase 9: Management Dashboard & Live Telemetry UI**.
+These checks exercise the authentication paths and roles listed above for the tested revision. Recheck authorization and ownership when adding endpoints or changing role policies.

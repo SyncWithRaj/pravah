@@ -4,16 +4,9 @@
 
 ## 1. Executive Architecture Summary
 
-Pravah CDN is architected as an enterprise-grade, distributed video streaming Content Delivery Network built on **Kubernetes (AWS EKS)** across **three geographical continents**:
-- 🇮🇳 **Asia-Pacific (APAC)**: Mumbai Hub (`ap-south-1`)
-- 🇺🇸 **Americas (US)**: North Virginia Spoke (`us-east-1`)
-- 🇩🇪 **Europe & Middle East (EMEA)**: Frankfurt Spoke (`eu-central-1`)
+This blueprint proposes a hub-and-spoke deployment on Amazon EKS. Mumbai (`ap-south-1`) hosts Core and an edge. Virginia (`us-east-1`) and Frankfurt (`eu-central-1`) host regional edges.
 
-This architecture implements a **Hub-and-Spoke Topology** designed to achieve:
-1. **Sub-10ms First-Byte Latency** for global viewers by caching hot video segments locally in RAM at each edge Point of Presence (PoP).
-2. **100,000+ Requests Per Second (RPS)** elastic scalability via Kubernetes Horizontal Pod Autoscaling (HPA).
-3. **Zero-Downtime Resilience** with automated Route 53 GeoDNS health check failover.
-4. **Global Invalidation Propagation** under 5 milliseconds via cross-region Kafka event streaming.
+The design explores regional caching, horizontal scaling, DNS failover and invalidation across regions. The diagrams illustrate proposed paths. Latency, throughput and recovery time depend on the deployment and workload. See the [benchmark methodology](../benchmarks.md) for the scope of measured results and the [deployment guide](../deployment.md) for supported setup steps.
 
 ---
 
@@ -32,9 +25,9 @@ flowchart TB
         GeoDNS["Route 53 Latency-Based GeoDNS Routing\n(https://cdn.pravah.io)"]
     end
 
-    ViewerAPAC -->|~8ms RTT| GeoDNS
-    ViewerUS -->|~12ms RTT| GeoDNS
-    ViewerEU -->|~10ms RTT| GeoDNS
+    ViewerAPAC -->|DNS query| GeoDNS
+    ViewerUS -->|DNS query| GeoDNS
+    ViewerEU -->|DNS query| GeoDNS
     Creator -->|Ingest / API| GeoDNS
 
     subgraph MumbaiCluster["🇮🇳 Mumbai Region (ap-south-1) - Hub & APAC Edge"]
@@ -103,7 +96,7 @@ flowchart TB
 
 | Pod / Service | Workload Type | Cluster & Namespace | Primary Responsibilities |
 | :--- | :--- | :--- | :--- |
-| **`pravah-edge`** | Deployment + HPA | All 3 Clusters (`pravah-edge`) | Serves HLS video streams (`.m3u8`, `.ts`) and byte-range downloads. Uses in-memory RAM cache (`medium: Memory`) for sub-10ms delivery. |
+| **`pravah-edge`** | Deployment + HPA | All 3 Clusters (`pravah-edge`) | Serves HLS video streams (`.m3u8`, `.ts`) and byte-range downloads. Uses a memory-backed volume for hot data. |
 | **`edge-redis`** | StatefulSet / Pod | All 3 Clusters (`pravah-edge`) | Coordinates distributed mutex locks (`acquireStampedeLock`) to eliminate **Thundering Herd / Cache Stampedes**. |
 | **`core-api-gateway`** | Deployment + HPA | Mumbai (`pravah-core`) | Handles user auth, scoped API keys (`ADMIN`, `STREAMER`, `VIEWER`), chunked resumable upload ingestion, and presigned S3 URLs. |
 | **`transcoder-worker`** | Deployment + HPA | Mumbai (`pravah-core`) | Consumes BullMQ jobs to encode raw videos into 6 adaptive HLS resolution ladders (`1080p` to `144p`) via multi-threaded FFmpeg. |
@@ -124,15 +117,11 @@ In each EKS cluster, an **NGINX Ingress Controller** serves as the Layer 7 Rever
   - `/edge/*` $\to$ Forwards to `pravah-edge-service:3001` (Video streaming).
   - `/api/*`  $\to$ Forwards to `pravah-core-service:3000` (Core REST APIs).
   - `/`      $\to$ Forwards to `pravah-dashboard:80` (Web UI).
-- **Streaming Optimizations**: Configured with `proxy-buffering: "off"` to stream live HLS video chunks with zero buffering delay.
+- **Streaming**. The proposed ingress disables proxy buffering for HLS segments.
 
-### Multi-Region Latency GeoDNS (AWS Route 53)
-- Global domain `cdn.pravah.io` is backed by **Route 53 Latency-Based Records**.
-- Route 53 continuously measures global network latency from AWS edge locations to client IP blocks:
-  - A user in **Frankfurt/Berlin** resolves to **Frankfurt EKS ALB** (9ms).
-  - A user in **New York/San Francisco** resolves to **Virginia EKS ALB** (12ms).
-  - A user in **Mumbai/Singapore** resolves to **Mumbai EKS ALB** (8ms).
-- **Automated Health Check Failover**: If the Frankfurt cluster fails, Route 53 shifts European traffic to Virginia or Mumbai in $< 5\text{s}$.
+### Regional DNS and failover
+
+The proposed deployment uses latency-based DNS records and health checks for the three regional load balancers. If Frankfurt becomes unavailable, measure when new requests begin reaching a healthy region. Health check intervals, DNS caching and existing connections all affect recovery time. The local Compose stack uses application-level redirects instead.
 
 ---
 
@@ -175,19 +164,19 @@ sequenceDiagram
     participant Origin as Mumbai MinIO S3 Origin
 
     Viewer->>DNS: Resolve cdn.pravah.io
-    DNS-->>Viewer: Frankfurt ALB IP (~9ms)
+    DNS-->>Viewer: Frankfurt ALB IP
     Viewer->>Ingress: GET /edge/content/vid-1/hls/master.m3u8
     Ingress->>Edge: Route to Edge Pod
 
     alt Cache Hit (99.9% of Traffic)
-        Edge-->>Viewer: Return from In-Memory RAM Cache (< 2ms)
+        Edge-->>Viewer: Return from In-Memory RAM Cache
     else Cache Miss (First Viewer Only)
         Edge->>Mutex: Acquire Stampede Lock (fileId:version)
         Edge->>Origin: Fetch segment from Mumbai MinIO S3
         Origin-->>Edge: Binary stream
         Edge->>Edge: Store in Local RAM Cache (tmpfs)
         Edge->>Mutex: Release Lock
-        Edge-->>Viewer: Stream segment (12ms)
+        Edge-->>Viewer: Stream segment
     end
 ```
 
@@ -209,7 +198,7 @@ sequenceDiagram
     Gateway->>DB: Delete file records & versions
     Gateway->>Kafka: Broadcast event: cache.invalidate (fileId)
     
-    par Instant Eviction (< 5ms)
+    par Regional cache eviction
         Kafka->>MumbaiEdge: Invalidate RAM/NVMe cache
         Kafka->>VirginiaEdge: Invalidate RAM/NVMe cache
         Kafka->>FrankfurtEdge: Invalidate RAM/NVMe cache
@@ -242,8 +231,11 @@ infra/terraform/eks-multiregion-deployment/
 
 ## 7. High-Scale 100k RPS Benchmarking Strategy
 
-To verify the architecture under maximum enterprise load:
-1. **Edge Pod Sizing**: Each `pravah-edge` pod handles ~1,500 – 2,000 requests/sec with $< 5\text{ms}$ latency.
-2. **HPA Scaling**: Configured with `minReplicas: 3` and `maxReplicas: 100` per regional cluster.
-3. **Capacity Under Surge**: $3 \text{ clusters} \times 100 \text{ pods} \times 1,500 \text{ RPS} = \mathbf{450,000\text{ RPS}}$ global peak capacity.
-4. **Cloud Load Testing**: Distributed k6 / Locust load generators running in AWS EC2 instances trigger realistic HLS player traffic patterns to validate zero packet drops, 0% CPU degradation on core origin, and sub-10ms edge delivery.
+Treat 100,000 requests per second as a load-test target. Measure the sustainable rate at a specified payload size, cache state and error budget.
+
+1. Establish a single-pod baseline for warm hits, peer fills and origin reads separately.
+2. Increase traffic in steps. Track ready pods, CPU, memory, network throughput and queue depth while autoscaling responds.
+3. Compare offered and completed requests per second, error rates and p50, p95 and p99 time to first byte in each region.
+4. Repeat during an edge outage and measure recovery time and invalidation acknowledgements. Report any stale responses or failed requests.
+
+Multiplying a single-pod estimate by the maximum replica count overlooks shared limits at the ingress, origin and load generators.

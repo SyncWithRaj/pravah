@@ -27,7 +27,7 @@
 
 ## 1. Executive Overview
 
-**Pravah** is a production-grade, multi-region distributed Content Delivery Network (CDN) built from scratch with **NestJS**, **Fastify**, **Redis**, **PostgreSQL**, **MinIO/S3**, **Apache Kafka (Redpanda)**, **Nginx**, and **Kubernetes**. It delivers files and adaptive bitrate video streams to clients worldwide with sub-millisecond edge cache latencies.
+**Pravah** is described in this revision as a multi-region content delivery network (CDN) built with **NestJS**, **Fastify**, **Redis**, **PostgreSQL**, **MinIO/S3**, **Apache Kafka (Redpanda)**, **Nginx**, and **Kubernetes**. Latency examples in this design are illustrative. For measured results and test conditions, see the [benchmark guide](../../benchmarks.md).
 
 ### Core Capabilities
 

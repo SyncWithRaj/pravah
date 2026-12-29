@@ -1,7 +1,7 @@
 # Phase 7: System Hardening, Fault Tolerance, Edge Crash Self-Healing & k6 Benchmarks — Comprehensive Report
 
 > **Date:** 2026-08-17  
-> **Status:** ✅ FULLY IMPLEMENTED, VERIFIED & MERGED INTO `main`  
+> **Status:** Historical implementation and test report
 > **Scope:** `apps/core`, `apps/edge`, `benchmarks/`, `docs/`, `infra/docker`  
 > **Technology Stack:** NestJS + BullMQ + Apache Kafka + PostgreSQL + Redis + Consistent Hashing + Grafana k6 + Docker
 
@@ -9,18 +9,9 @@
 
 ## 1. Executive Summary
 
-Phase 7 elevates the **Pravah Distributed CDN** into an enterprise-grade, resilient, and fault-tolerant distributed system capable of automatic disaster recovery, dead-letter message isolation, and sustained high-throughput performance under real-world concurrency.
+Phase 7 investigated failed replication jobs, edge heartbeat loss and request handling under concurrent load. The work covered retry backoff, dead-letter inspection and replay, health-based routing and replica re-placement. The k6 scenarios exercised cache reads, routing, uploads, range requests and invalidation under load.
 
-Prior to Phase 7, if an edge node crashed or went offline:
-1. File replication jobs would fail silently or retry indefinitely, clogging job queues.
-2. The Consistent Hash Ring remained static, continuing to assign files to dead nodes.
-3. Client download requests redirected (HTTP 302) to dead edge nodes would throw `502 Bad Gateway` or `504 Gateway Timeout` errors.
-4. Performance under concurrency was unquantified.
-
-Phase 7 resolves all of these challenges across **three major modules**:
-1. **Module 1 (Dead Letter Queue & Exponential Backoff)**: $3\times$ exponential backoff retry engine with jitter, dead-letter queue routing (`edge.replication.dlq`), PostgreSQL error tracking (`ReplicationDLQ`), Admin inspection/replay APIs, and Prometheus observability.
-2. **Module 2 (Edge Crash Failover & Dynamic Ring Repair)**: Real-time heartbeat crash detection, dynamic GeoDNS traffic rerouting (bypassing dead edges with zero downtime), Consistent Hash Ring dynamic topology ejection, and automatic BullMQ replica repair restoring replication factor $N=3$.
-3. **Module 3 (Full-Spectrum k6 Concurrency Benchmarks)**: 6 comprehensive load-testing scenarios evaluating edge cache saturation, GeoDNS routing throughput, chunked ingestion, HTTP 206 byte-range partial streaming, and zero-downtime cache invalidation under 200 concurrent virtual users.
+The tests cover the workload and environment described below. Heartbeat detection takes time, and a request already directed to a failed edge can still fail. Restoring three distinct replicas requires at least three healthy targets. See [current replication behavior](../../replication.md) for operational checks.
 
 ---
 
@@ -129,7 +120,7 @@ Phase 7 resolves all of these challenges across **three major modules**:
 3. **`03_origin_cache_fill.js`**: Tests cold cache-miss origin proxy streaming from MinIO and background tiered fill under 50 concurrent VUs.
 4. **`04_chunked_upload_concurrency.js`**: Benchmarks concurrent chunk upload session initialization and metadata reservation under 50 VUs.
 5. **`05_byte_range_streaming.js`**: Verifies HTTP `206 Partial Content` and `Content-Range` video seeking under 50 concurrent VUs.
-6. **`06_cache_invalidation_under_load.js`**: Tests continuous read load during Kafka-triggered version cache purging to verify zero downtime.
+6. **`06_cache_invalidation_under_load.js`**: Tests continuous read load during Kafka-triggered version cache purging to measure request failures during invalidation.
 
 ---
 
@@ -178,9 +169,9 @@ Time:        5.794 s
 | **Admin DLQ APIs** | List, inspect, single-replay, batch-replay, purge endpoints | ✅ Complete |
 | **Edge Crash Detection** | Heartbeat monitoring + `DOWN` state transition | ✅ Complete |
 | **Dynamic Geo-Routing Failover** | 302 redirect automatic rerouting to nearest healthy edge | ✅ Complete |
-| **Hash Ring Self-Healing** | Virtual node ejection + dynamic replica repair to $N=3$ | ✅ Complete |
+| **Hash Ring Self-Healing** | Node removal and re-placement toward a target of three | ✅ Complete |
 | **Real-time Observability** | Prometheus counters + WebSocket broadcast alerts | ✅ Complete |
 | **k6 Concurrency Benchmarks** | 6 load-testing scenarios under 200 VUs via Docker | ✅ Complete |
 | **CI/CD & Git Workflow** | All sub-branches merged via PRs #9, #10, and #11 into `main` | ✅ Complete |
 
-### **Final Verdict**: **Phase 7 is 100% Fully Implemented, Verified, and Merged into `main`.** 🛡️🚀🏆
+For current verification scope and limitations, see the [release record](../release.md).

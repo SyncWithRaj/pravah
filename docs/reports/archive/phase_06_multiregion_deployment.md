@@ -9,7 +9,7 @@
 
 ## 1. Executive Summary
 
-Phase 6 elevates the Pravah Distributed CDN from a functional microservice cluster into a **fully observable, production-grade distributed system**.
+Phase 6 added telemetry and tested routing across a multi-region deployment. This report describes the environment used during that phase.
 
 Prior to Phase 6, operations across the Control Plane (`pravah-core`), Edge Data Plane (`pravah-edge`), MinIO Origin, and Kafka event broker were decoupled with fragmented logs. Diagnosing latency, cache stampedes, or routing anomalies required manual inspection of isolated container logs.
 
@@ -203,7 +203,7 @@ pravah-redpanda        Up (healthy)    0.0.0.0:19092->19092/tcp
 
 ## 6. Multi-Region AWS Infrastructure as Code (Terraform)
 
-To transition from single-host container simulations to a true distributed global CDN, Phase 6 provisions a production-grade multi-region cloud infrastructure on Amazon Web Services using **Terraform (HCL2)**.
+Phase 6 used **Terraform (HCL2)** to provision resources in multiple AWS regions for the routing experiment.
 
 ### 6.1 Multi-Region Cloud Architecture & Topology
 
