@@ -5,7 +5,7 @@
 
 Upload a file, route a request to an edge, and follow its path from origin to cache.
 
-[Watch the demo](docs/pravah-demo.mp4) · [Screenshots](docs/screenshots/README.md) · [API & Swagger](docs/api-reference.md) · [Release checks](docs/reports/release.md)
+[Dashboard walkthrough](docs/dashboard-demo.md) · [Screenshots](docs/screenshots/README.md) · [API & Swagger](docs/api-reference.md) · [Release checks](docs/reports/release.md)
 </div>
 
 ![Live dashboard with regional edge health and recent cache events](docs/screenshots/overview.png)
@@ -37,7 +37,7 @@ Open [Swagger UI](http://localhost:3000/api/docs) on a development stack or down
 3. Send twice. Look for `MISS` then `HIT`. Switch to `eu-central-1` and send again. A cold Frankfurt edge can fetch from the warm Mumbai peer. Look for `PEER_HIT`. A concurrent request can warm either edge first.
 4. Compare the response headers with **Live activity**. In [Jaeger](http://localhost:16686), search for an edge request with a placement lookup.
 
-For a full walkthrough, see the [demo guide](docs/dashboard-demo.md). For frontend development, stop the dashboard container with `docker compose stop dashboard` and run `make ui` on port 8080. Stop Vite before restarting the container.
+For frontend development, stop the dashboard container with `docker compose stop dashboard` and run `make ui` on port 8080. Stop Vite before restarting the container.
 
 ### Stop and resume
 

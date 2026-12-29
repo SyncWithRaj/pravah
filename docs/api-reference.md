@@ -19,7 +19,7 @@ Open [Swagger UI](http://localhost:3000/api/docs). The spec at [openapi.json](ht
 4. To test a machine key, clear the bearer authorization first. Select **Authorize → apiKey**, paste the key and try `GET /admin/health/nodes`. A VIEWER key should receive 403 on `GET /admin/dlq`. Key management and `/auth/me` require a login JWT.
 5. Clear both authorizations and close the tab when finished. Revoke any temporary key through the dashboard.
 
-Swagger sends real requests. Use disposable data for mutations. Login, refresh, key creation and signed-link responses can contain credentials. Keep response panels and generated cURL examples out of recordings. The UI disables persistent authorization and external validation.
+Swagger sends real requests. Use disposable data for mutations. Login, refresh, key creation and signed-link responses can contain credentials. Redact credentials and signed URLs before sharing responses or generated cURL commands. The UI disables persistent authorization and external validation.
 
 For direct downloads leave `X-Test-Client-Region` empty. Swagger blocks cross-origin redirects to protect credentials. Use **Request Explorer** for regional delivery. HLS master discovery returns JSON and requires a valid region hint. Internal service calls, signed edge routes and compatibility aliases are intentionally excluded from the interactive spec.
 

@@ -1,6 +1,6 @@
 # Test Pravah on your local Docker stack
 
-Use two browser windows and a terminal. Sign in separately in each window. Keep [Live activity](http://localhost:8080/activity) visible in one window during uploads, cache tests and edge changes. Keep private screen recordings, URLs, keys and browser developer tools out of public demos.
+Use two browser windows and a terminal. Sign in separately in each window. Keep [Live activity](http://localhost:8080/activity) visible in one window during uploads, cache tests and edge changes. Keep signed URLs and keys private. For a shorter test using one binary file, follow the [dashboard walkthrough](dashboard-demo.md).
 
 ## 1. Check the stack
 
@@ -71,7 +71,7 @@ done
 4. In Replication compare the small PNG with the MP4. A job can say COMPLETE after bypassing cache population above 20 MiB. Use the size suite to inspect actual residency.
 5. In Analytics watch throughput after requests. Check [Prometheus](http://localhost:9090/targets), [Grafana](http://localhost:3002) and [Jaeger](http://localhost:16686) separately. The API Inspector shows only this browser tab's Core calls. CLI calls do not populate it.
 
-## 6. Play the recording
+## 6. Verify adaptive HLS playback
 
 Open [Video streaming](http://localhost:8080/streaming), choose the MP4 and wait for **Master published**. Press **Load stream** and Play. Seek, pause, resume, try fullscreen and switch from Auto to two listed qualities. Check the buffer and segment history. A 1920 × 1080 input is eligible for six profiles, down to 144p. Only the returned manifest proves which are available. The CLI checks every variant and samples a transport segment per variant. Browser playback is a separate check.
 
@@ -125,7 +125,7 @@ Each trio in `testing files/boundaries/` is one byte below, exactly at and one b
 
 ## 10. Verify permissions, developer tools and cleanup
 
-1. Create a temporary USER key from an ADMIN session, try the API key lab, revoke it and confirm access is denied. Never record the plaintext. Check the Inspector's sanitized cURL, search, filters and clear history.
+1. Create a temporary USER key from an ADMIN session, try the API key lab, revoke it and confirm access is denied. Keep the plaintext key out of logs. Check the Inspector's sanitized cURL, search, filters and clear history.
 2. Sign out. Test STREAMER uploads and VIEWER browsing where those local accounts exist. A new USER account should see neither uploads nor administration. Verify ordinary users cannot view your admin files. A new account persists.
 3. Use Ctrl/Cmd + K to open Live CDN demo. Check theme, presentation, focus and fullscreen. Leave presentation to use developer tools and destructive actions.
 4. Search Files for your exact test prefix. Delete only test uploads you no longer need, confirming each selection. Leave other files, queues and volumes intact. The suite does not call internal HMAC routes, bulk replay, administrative failover or DLQ deletion. Exercise those only in an isolated, disposable environment with known jobs.
@@ -147,4 +147,4 @@ unset PRAVAH_TEST_PASSWORD
 
 The queue mode creates and checks a real three-attempt failure. The replay mode targets only the generated probe. The offline mode verifies VIEWER denial, key expiry, old version eviction, healthy-region fallback, deletion during downtime and rejection of both previously signed URLs after restart. If interrupted, run `docker compose start edge-node-03` and check the health view.
 
-For a full run without a skipped queue detail check, run `queue` first, then `make test-live`, then `replay REPLICATION_ID` and `offline`. A successful purge requires acknowledgements. The media run checks Loki readiness and ingestion from both services, refresh-token reuse and family revocation, each HLS variant and eviction of a master, child playlist and segment. The suite leaves its demonstration assets for inspection.
+For a full run without a skipped queue detail check, run `queue` first, then `make test-live`, then `replay REPLICATION_ID` and `offline`. A successful purge requires acknowledgements. The media run checks Loki readiness and ingestion from both services, refresh-token reuse and family revocation, each HLS variant and eviction of a master, child playlist and segment. The suite leaves its test files for inspection.

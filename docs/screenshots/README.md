@@ -1,6 +1,6 @@
 # Live dashboard gallery
 
-Recorded against a local Docker deployment using generated media. The DLQ row comes from a controlled missing-object job. The sample video is an FFmpeg test pattern. [Watch the full walkthrough](../pravah-demo.mp4).
+These screenshots show a local Docker deployment with generated test files. The DLQ row comes from a controlled missing-object job. The sample video is an FFmpeg test pattern. [Try the dashboard walkthrough](../dashboard-demo.md).
 
 | Observe | Evidence |
 |---|---|

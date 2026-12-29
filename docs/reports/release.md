@@ -45,23 +45,20 @@ An intermediate rebuild of Mumbai left the proxy attached to the old network nam
 
 ## P3 · Documentation
 
-- [x] Wrote local guides for [architecture](../architecture.md), [HTTP API](../api-reference.md), [authentication](../authentication.md), [caching](../caching.md), [replication](../replication.md), [streaming](../streaming.md), [deployment](../deployment.md), [troubleshooting](../troubleshooting.md), [testing](../live-testing.md) and [demonstration](../dashboard-demo.md).
+- [x] Wrote local guides for [architecture](../architecture.md), [HTTP API](../api-reference.md), [authentication](../authentication.md), [caching](../caching.md), [replication](../replication.md), [streaming](../streaming.md), [deployment](../deployment.md), [troubleshooting](../troubleshooting.md), [testing](../live-testing.md) and [dashboard walkthrough](../dashboard-demo.md).
 - [x] Added [contribution guidance](../../CONTRIBUTING.md), [security guidance](../../SECURITY.md) and a [changelog](../../CHANGELOG.md). All rights reserved. No license file was added.
 
-## P4 · Presentation
+## P4 · Dashboard and benchmarks
 
-- [x] Updated the [README](../../README.md) with the project mark, CI badge, overview, stack, quick start, topology, design decisions, limitations and repository map.
-- [x] Recorded [12 screenshots](../screenshots/README.md) and a [71-second silent walkthrough](../pravah-demo.mp4) using synthetic content.
+- [x] Updated the [README](../../README.md) with the project mark, overview, stack, quick start, topology, design decisions, limitations and repository map.
+- [x] Added [12 dashboard screenshots](../screenshots/README.md) from a local stack with generated test files.
 - [x] Saved [benchmark results and methodology](../benchmarks.md) with hardware details and raw samples. The 40 samples per path cover sequential warm 1 MiB delivery on one host.
-The local work is recorded through [commit 0e37c53](https://github.com/SyncWithRaj/pravah/commit/0e37c53c56f633244e660a7559e6714557fd74d5). These results cover the local runs described above. Check [hosted CI](https://github.com/SyncWithRaj/pravah/actions/workflows/ci.yml) on the intended revision before tagging. Review historical material and rotate any exposed credentials before distribution.
 
-### Suggested release description
+Local verification covers changes through [commit 0e37c53](https://github.com/SyncWithRaj/pravah/commit/0e37c53c56f633244e660a7559e6714557fd74d5). These results cover the local runs described above. Check [hosted CI](https://github.com/SyncWithRaj/pravah/actions/workflows/ci.yml) on the intended revision before tagging. Review historical material and rotate any exposed credentials before distribution.
+
+### Release summary
 
 Pravah now preserves gzip metadata across edge fills, retries missed invalidations and shows when a replication job skipped cache storage. The dashboard demonstrates file versioning, peer delivery, adaptive video playback and recovery. Local checks cover a fresh install and a real container outage.
-
-### Suggested demo caption
-
-I built Pravah to see where a file comes from after a cache miss. This walkthrough follows a chunked upload across three local edge processes, shows a peer serving a cold cache and ends with adaptive video playback. I also stopped one edge during testing and verified that another served the next request.
 
 ## P5 · Roadmap only
 
